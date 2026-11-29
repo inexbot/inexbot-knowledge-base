@@ -160,6 +160,12 @@ def main():
     # ── 重建索引：用本地 raw 全量重解析（与 crawler 增量路径同源）────────────
     log("正在重建索引...")
     pages = []
+    # ⚠️ 2026-11-29 修复：必须把 url_suffix 一并写入重建的条目。
+    #    否则 build_search_index() 会退回默认 ".html"，
+    #    把 15 条目录页的 "/index.html" 后缀静默抹掉
+    #    ⇒ 目录页引用链接 404（陷阱 39 的「表层全绿但用户拿到坏链接」形态）。
+    #    suffix_map 来自 crawler.fetch_vitepress_metadata()，与增量路径同源。
+    suffix_map = meta.get("suffix_map", {})
     for link in links:
         slug = C.slugify(link.lstrip("/").rstrip(".html"))
         raw_path = RAW_DIR / f"{slug}.html"
@@ -170,6 +176,7 @@ def main():
                 html = raw_path.read_text(encoding="utf-8")
                 d = C.extract_content(html, url)
                 d["path"] = link
+                d["url_suffix"] = suffix_map.get(link, ".html")
                 pages.append(d)
                 continue
             except Exception as e:
@@ -179,7 +186,8 @@ def main():
             txt = md_path.read_text(encoding="utf-8")
             first = txt.splitlines()[0].lstrip("# ").strip() if txt else ""
             pages.append({"title": first, "description": "", "content_md": txt,
-                          "path": link, "keywords": []})
+                          "path": link, "keywords": [],
+                          "url_suffix": suffix_map.get(link, ".html")})
             log(f"  ⚠ raw 缺失，用 md 兜底: {link[:70]}")
 
     index = C.build_search_index(pages)

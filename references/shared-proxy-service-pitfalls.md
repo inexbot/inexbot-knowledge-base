@@ -2795,3 +2795,76 @@ mine-only   (new content to push): 15
 > 📌 相关：陷阱 39（上游改 URL 形态）、陷阱 43（形态放宽时不要删兼容层）、
 > 本文件 §陷阱 14（报告写「遗留：无」但实际没提交）。
 
+---
+
+## 陷阱 51：`refresh_drift.py` 重建索引时**丢掉 `url_suffix`** ⇒ 目录页引用链接 404（2026-11-29 实测，本 KB 已修）
+
+> 📌 **本条由本 KB（`inexbot`）在 2026-11-29 实测发现并修复。**
+> 它是**陷阱 39 的「脚本侧变体」** —— 陷阱 39 讲「上游改了路由规则」；
+> 本条讲「**我们自己的重建脚本没把路由信息带进新索引**」。
+
+### 现场
+
+2026-11-29 本轮上游正文变更 → 跑 `refresh_drift.py`（唯一会覆盖真变更内容的脚本）
+→ 跑完后 `index.json` 的 `url_suffix` 分布从
+
+```
+{'.html': 547, '/index.html': 15}     ← 11-28 基线
+```
+
+变成
+
+```
+{'.html': 562}                        ← 15 条目录页后缀被静默抹掉
+```
+
+### 根因
+
+`refresh_drift.py` 的**索引重建路径**与 `crawler.py` 的增量路径**不同源**：
+
+| 路径 | 代码 | `url_suffix` |
+|---|---|---|
+| `crawler.py` 增量 | `page_data["url_suffix"] = suffix_map.get(link, ".html")` | ✅ **有** |
+| `refresh_drift.py` 重建 | `d["path"] = link`（**没有** `url_suffix` 赋值） | 🔴 **缺** |
+
+⇒ `build_search_index()` 里的 `page.get("url_suffix", ".html")`
+在重建路径上**永远取默认值 `.html`**
+⇒ **15 条目录页的 `/index.html` 后缀全部丢失**。
+
+### ⚠️ 为什么这个 bug 特别危险（三个「表层全绿」）
+
+1. **`verify_kb.py` 全 PASS** —— 它只查「条目数 / 零长度 snippet / 空标题」，
+   **不查 `url_suffix` 分布**
+2. **`check_crawl_state.py` verdict = HEALTHY** —— index 条目数没变
+3. **`check_citation_links.py` 抽样 60 条也全 200** ——
+   **因为 15 条目录页占 561 条 CJK 池的 2.7%，
+   纯随机抽样几乎抽不到** ⇒ 必须**强制并入全部目录页**才能发现
+
+⇒ **只有「目录页强制并入样本」的检查才能抓到它**
+⇒ 这就是 `check_citation_links.py` 里「强制并入全部目录页」那段的价值。
+
+### ✅ 修复
+
+`refresh_drift.py` 重建索引时**必须**从 `meta["suffix_map"]` 取后缀写入每个条目
+（与 `crawler.py` 同源），**raw 兜底分支也要写**。
+
+2026-11-29 实测修复后：
+- `url_suffix` 分布恢复 `{'.html': 547, '/index.html': 15}` ✅
+- `refresh_drift.py` 复跑 → `SAME 562`（内容全部落定，索引重建不再丢后缀）✅
+- `check_citation_links.py` → **75/75 全 200**（含全部 15 目录页）✅
+
+### 💡 通则：**「重建索引的脚本」必须逐字复用「增量爬取脚本」的字段集**
+
+`build_search_index()` 的 `page.get(k, default)` 写法有个隐蔽风险：
+**任何调用方忘了传 `k`，都会静默退回默认值** ——
+不报错、不缺条目、不影响条目数，**只影响那一个字段的语义**。
+
+⇒ **审查任何 `build_search_index()` 调用方时，逐个核对传给 `page` 的字段集，
+   与 `crawler.py` 增量路径完全一致**（`title` / `description` / `path` /
+   `content_md` / `keywords` / **`url_suffix`**）。
+⇒ **加一个「字段分布对账」检查**（如 `url_suffix` 分布 vs sitemap 统计）
+   比「条目数对账」更能抓到这类「只丢一个字段」的 bug。
+
+> 📌 相关：陷阱 39（上游改 URL 形态）、陷阱 40（辅助函数定义了但没接进调用链）、
+> 陷阱 11（漏拼 `.md` 后缀 → 0/558 假阳性）、陷阱 34（自己重写 `slugify()`）。
+
