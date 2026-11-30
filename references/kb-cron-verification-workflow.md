@@ -76,6 +76,40 @@ verdict 三态：`IDENTICAL`（真稳态）/ `CONTENT-DRIFT`（需 `--force` 或
 > `crawler.py` 增量爬虫**不会**清理旧 slug → 补跑 `refresh_drift.py`
 > （**唯一会清孤儿的脚本**），**且必须重启 proxy**。
 > 完整流程见 `references/upstream-url-migration.md`。
+>
+> ⚠️⚠️ **但「孤儿 > 0」也可能只是「历史死缓存」，不是本轮搬家」** ——
+> 判据是**量级**：差 1–几个 = 重建中间态（会自愈，等）；
+> **差上百上千 = 上游改名留下的死缓存（不会自愈）**。
+> 而且**「本轮 index 条目数有没有变过」才是「本轮刚搬家」的判据**。
+> 📌 完整判据见共享 pitfalls **§陷阱 50**。
+
+#### ⚠️⚠️ 跑完 `refresh_drift.py` **必须核对 `url_suffix` 分布**（2026-11-29 实测，本 KB 已修）
+
+> 📌 **`refresh_drift.py` 是唯一会覆盖真变更内容的脚本，但它重建索引的字段集
+> 与 `crawler.py` 增量路径「不同源」** —— 历史上漏传过 `url_suffix`
+> ⇒ 15 条目录页的 `/index.html` 后缀被**静默抹掉** ⇒ 目录页引用链接 404，
+> 而**三个表层检查全绿**。已修复（2026-11-29，commit `aa0297d`）。
+
+**⇒ 跑完 `refresh_drift.py` 立刻跑这条对账**：
+
+```python
+from collections import Counter
+d = json.loads((Path.home()/".hermes/kb/inexbot/index.json").read_text(encoding="utf-8"))
+print(dict(Counter(v.get("url_suffix","<none>") for v in d.values())))
+# ✅ 期望：{'.html': 547, '/index.html': 15}（目录页数 = sitemap 里以 "/" 结尾的 URL 数）
+# 🔴 若全是 {'.html': N} ⇒ 目录页后缀被抹掉了 ⇒ 引用链接会 404
+```
+
+**判据**：**目录页数**必须 == sitemap 里以 `/` 结尾的 zh `<loc>` 数。
+`check_sitemap_count.py` 已在统计 sitemap ⇒ 两个数字一对就知道对不对。
+
+> 💡 **通则**：**「重建索引的脚本」必须逐字复用「增量爬取脚本」的字段集。**
+> `build_search_index()` 里的 `page.get(k, default)` 写法有个隐蔽风险 ——
+> **任何调用方忘了传 `k`，都会静默退回默认值**：
+> 不报错、不缺条目、不影响条目数，**只影响那一个字段的语义**。
+> ⇒ **任何「重建/重刷」类脚本跑完，都要对账「字段分布」而不只是「条目数」** ——
+> 条目数对账抓不到「只丢一个字段」的 bug。
+> 📌 完整案例见共享 pitfalls **§陷阱 51**。
 
 ### 3. 索引完整性对账（廉价、高价值）
 

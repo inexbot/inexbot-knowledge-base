@@ -15,6 +15,10 @@ inexbot KB 状态探针 —— 回答三个问题：
     python3 check_crawl_state.py --quick    # 只查索引健康度，不做网络抽样
     python3 check_crawl_state.py --sample 60
 
+⚠️ 本探针**不查「字段分布」**（如 url_suffix）—— 条目数对账抓不到
+   「只丢一个字段」的 bug（见共享 pitfalls §陷阱 51）。
+   ⇒ 跑完 refresh_drift.py 后另跑 scripts/check_index_field_dist.py。
+
 输出 verdict：
     IDENTICAL            索引与上次逐字节相同，且抽样未发现上游漂移
     CONTENT-DRIFT        索引逐字节相同，但上游抽样发现正文变了 → 需要 --force 重爬

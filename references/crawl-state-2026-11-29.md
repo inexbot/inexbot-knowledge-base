@@ -92,3 +92,44 @@
 
 **无。** 本轮所有新增物（`scripts/refresh_drift.py` 修复 + `references/shared-proxy-service-pitfalls.md`
 §陷阱 51 + 本快照）已在 commit 中入库并推送（HEAD == REMOTE）。
+
+> ⚠️ **收尾后的追加（§0.10 纪律）**：本快照写入 commit `aa0297d` **之后**，
+> 又追加了两项**新物**（下一轮 cron 的 agent 必须把它们入库，否则 `git pull` 会静默丢掉）：
+> 1. `references/kb-cron-verification-workflow.md` —— 新增「跑完 `refresh_drift.py` 必须核对
+>    `url_suffix` 分布」小节 + `orphan md` 的量级判据补充
+> 2. `scripts/check_index_field_dist.py` —— **新增常驻探针**（字段分布对账，含 sitemap 实时交叉核对）
+>
+> **⇒ 下一轮开局按 §0.12 跑那三条命令**（`git status -sb` / HEAD 版本号 / 工作树版本号）
+> ⇒ 若 §三/§八 的内容尚未入库 ⇒ **开局即补做**（`git add -A` → commit → SSH push → §0.9 复核）。
+
+## 八、⭐ 给下一轮的**可执行检查项**（本轮新固化的两条）
+
+### 1) 跑完 `refresh_drift.py` → **立刻对账 `url_suffix` 分布**
+
+```python
+from collections import Counter
+d = json.loads((Path.home()/".hermes/kb/inexbot/index.json").read_text(encoding="utf-8"))
+print(dict(Counter(v.get("url_suffix","<none>") for v in d.values())))
+# ✅ 期望 {'.html': 547, '/index.html': 15}
+#    目录页数必须 == sitemap 里以 "/" 结尾的 zh <loc> 数
+```
+
+**为什么必须加这一步**：`refresh_drift.py` 的重建路径曾与 `crawler.py` 增量路径**不同源**
+（漏传 `url_suffix`）⇒ 15 条目录页后缀被静默抹掉 ⇒ 目录页引用链接 404，
+而 **三个表层检查全绿**（`verify_kb.py` PASS / `check_crawl_state.py` HEALTHY /
+引用链接**随机**抽样 60 条全 200 —— 目录页只占 CJK 池 2.7%，随机抽不到）。
+⇒ **只有「强制并入全部目录页」的抽样才能抓到它。**
+📌 完整案例见共享 pitfalls **§陷阱 51**。
+
+### 2) 通用通则：**对账「字段分布」，别只对账「条目数」**
+
+`build_search_index()` 用的是 `page.get(k, default)` ⇒ **任何调用方忘了传 `k`，
+都会静默退回默认值** —— 不报错、不缺条目、不影响条目数，**只影响那一个字段的语义**。
+
+⇒ **任何「重建 / 重刷」类脚本跑完，都要对账「字段分布」**：
+- `url_suffix` 分布 vs sitemap 统计
+- `url_suffix` 分布 vs 上一轮基线（**逐字节 diff 更省事**：`cmp` 两个 index.json）
+
+⇒ **审查任何 `build_search_index()` 调用方时，逐个核对传给 `page` 的字段集**
+（`title` / `description` / `path` / `content_md` / `keywords` / **`url_suffix`**）
+与 `crawler.py` 增量路径**完全一致**。
