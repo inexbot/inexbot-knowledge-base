@@ -139,4 +139,4 @@ mtime **11:19:43 / 11:19:56 / 11:20:02** **全部晚于** 最后一次 commit **
 | `SKILL.md`（version 2.51.0 → 2.52.0，§0.13 / §0.14 两条新规则） | ✅ commit `25f5d5e` |
 | `references/kb-cron-verification-workflow.md`（+32 行） | ✅ 同轮 commit |
 | `references/shared-proxy-service-pitfalls.md`（+32 行） | ✅ 同轮 commit |
-| `references/crawl-state-2026-12-02.md`（本文件） | ⏳ 收尾 commit |
+| `references/crawl-state-2026-12-02.md`（本文件） | ✅ commit `66983e3` |
