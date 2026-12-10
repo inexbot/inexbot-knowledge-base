@@ -3283,3 +3283,77 @@ p=pathlib.Path('/home/ecs-user/.hermes/kb/inexbot/index.json')
 > 先看上一轮的产物，再决定要不要重跑。
 
 📌 本轮案例见 `references/crawl-state-2026-12-04.md` §五。
+
+## 陷阱 57：`journalctl --since "today 00:00"` **解析失败** ⇒ `grep -c` 恒为 0 ⇒ **假绿灯**（2026-12-10 实测）
+
+> 📌 **本条由本 KB（`inexbot`）在 2026-12-10 实测并写入。**
+> 它是**姊妹 KB SKILL.md「journal 的 500/502 计数必须按当前进程启动时间切片」那条的
+> 「时间戳写法」变体** —— 那条讲「切哪个时间窗」，本条讲「**窗口写错时不会报错，只会静默返回 0**」。
+
+### 现场
+
+本轮统计当日 journal 的 500/502 计数，用了一个看起来很自然的写法：
+
+```bash
+sudo -n journalctl -u hermes-skill-proxy.service --since "today 00:00" --no-pager 2>/dev/null \
+  | grep -oE "HTTP [0-9]{3}|500|502|Traceback|ERROR" | sort | uniq -c
+```
+
+⇒ 输出**只有一个 `0`**（`grep -c` 的计数），**看起来像「今天零错误」**。
+
+### 根因：`journalctl` 的 `--since` **解析失败时只打印一行错误到 stderr，然后正常退出**
+
+```
+$ journalctl -u hermes-skill-proxy.service --since "today 00:00" --no-pager 2>&1 | cat -A
+Failed to parse timestamp: today 00:00$
+```
+
+⚠️ **两个放大因素叠加**：
+1. **`2>/dev/null` 把这行错误吞掉了** ⇒ 屏幕上什么都不剩，**只剩 `grep -c` 的 0**；
+2. **`grep -c` 对「无匹配」和「无输入」返回同一个值 0** ⇒
+   **「解析失败」与「今天确实零错误」在输出上完全无法区分**。
+
+⇒ **这是一个「恒绿」的守卫**：它**永远不会报红**，因此永远不会被怀疑。
+
+### 判据（✅ 三条实测对照）
+
+| 写法 | 结果 | 说明 |
+|---|---|---|
+| `--since "today 00:00"` | ❌ **`Failed to parse timestamp: today 00:00`** | **本机的 `journalctl` 不认这个写法** |
+| `--since "today"` | ✅ 19 行 | 单词形式可用 |
+| `--since "2026-12-10 00:00:00"` | ✅ 19 行 | **显式日期时间，最稳** |
+| `--since "3 days ago"` | ✅ 678 行 | 相对短语可用 |
+| `--since "11:00"` | ✅ 13 行 | 仅时间可用（隐含今天） |
+
+> 📌 **本机 `journalctl` 接受的时间戳形式**：`today` / `yesterday` / `HH:MM` /
+> `YYYY-MM-DD HH:MM:SS` / `N days ago`。
+> **不接受**：`"today 00:00"`（`today` 与 `00:00` 之间的空格让它变成无法解析的复合串）。
+
+### ✅ 修法（三条一起用）
+
+```bash
+# ① 时间戳用「显式日期时间」，不要用 "today 00:00"
+sudo -n journalctl -u hermes-skill-proxy.service --since "2026-12-10 00:00:00" --no-pager
+
+# ② 按当前进程启动时间切片（姊妹 KB 的纪律，本条的前提）
+PID=$(pgrep -f hermes-skill-proxy.py | head -1)
+TS=$(date -d "$(ps -o lstart= -p $PID)" "+%Y-%m-%d %H:%M:%S")
+sudo -n journalctl -u hermes-skill-proxy.service --since "$TS" --no-pager
+
+# ③ ⭐ 判「命令本身成功了吗」：先看 stderr，别让 2>/dev/null 把它吞了
+sudo -n journalctl -u hermes-skill-proxy.service --since "$TS" --no-pager 2>&1 | head -1
+```
+
+### ⭐ 通则：**「恒绿」的守卫比「恒红」的守卫更危险**
+
+- **恒红**（§陷阱 47）：每次都报红 ⇒ **告警疲劳** ⇒ 真故障被淹没，但**至少会被人看见**；
+- **恒绿**（本条）：**永远不报红** ⇒ 没人会去看它 ⇒ **它守护的东西其实早坏了，没人知道**。
+
+⇒ **判据：任何「统计失败次数 / 计数异常」的检查，都必须先验证「这条命令真的跑起来了」。**
+⇒ **通用手法**：把 stderr **并进** stdout（`2>&1`），
+并**额外断言输出里没有 `Failed to parse` / `No such file` 之类的错误行**。
+⇒ **最省事的自检**：`grep -c` 之前先 `wc -l` 看**输入行数是否 > 0** ——
+**输入 0 行 + 输出 0 个匹配 = 可疑，而不是「零错误」。**
+
+📌 本轮案例见 `references/crawl-state-2026-12-10.md` §三之①。
+
