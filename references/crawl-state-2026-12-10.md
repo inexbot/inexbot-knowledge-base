@@ -17,8 +17,8 @@ zh **565** == 本地 **565** ⇒ **上游既无新增也无下线**。
 
 | 检查 | 结果 |
 |---|---|
-| 端到端（proxy→gateway→LLM） | **12/12 全 200**，0×502（耗时见下） |
-| journal（3 日窗口） | 147 行请求：**93×200** + 54×404（裸路径探测，预期）；**0×Traceback / 0×RemoteDisconnected / 0×Read timed out** |
+| 端到端（proxy→gateway→LLM） | **12/12 全 200**，0×502，耗时 **40.2–139.2s**（avg 77.9s） |
+| journal（当日显式时间戳窗口） | 209 行；请求 **27×200** + 4×404（裸路径探测，预期）；**0×500、0×502、0×Traceback、0×RemoteDisconnected、0×Read timed out** |
 | 漂移探针 | **IDENTICAL**（SAME 25/25），index 逐字节未变 |
 | 引用链接实网 | **75/75 全 200**（含全部 15 条目录页），网络错误 0 |
 | 检索链路 | 真静默降级（==800）**0**；短正文 9 条（伺服报警占位页，md 字符数 == snippet 字符数 ⇒ 全文命中） |
@@ -100,6 +100,10 @@ grep '^version:' SKILL.md                  # → 2.62.0（辅助信号）
 ⇒ **两者都空** ⇒ **无跨 session 泄漏**（§0.13 的唯一完整判据）。
 本轮**也没有新增物**（报告点名的两个文件 —— 共享 pitfalls 与 12-10 快照 —— 均在 commit 前入库）。
 
+> 📌 **注**：本轮开局还额外核了**姊妹库**的工作树 —— 她有 4 个未入库的在制品
+> （`SKILL.md` / `.index-snapshot.json` / 3 个新增文件）⇒ **那是她自己的在制品，不是我的泄漏**，
+> **未被触碰**。共享文件用**增量 `git apply`** 单独提交，零冲突。
+
 **§0.9 远端复核**（不依赖 HTTPS）：`git fetch git@github.com:… main:refs/remotes/sshcheck/main` →
 `merge-base --is-ancestor HEAD refs/remotes/sshcheck/main` = **YES**，
 且 `rev-parse HEAD` 与 `rev-parse refs/remotes/sshcheck/main` **同为 `b14e74519f25…`**
@@ -110,14 +114,24 @@ grep '^version:' SKILL.md                  # → 2.62.0（辅助信号）
 | commit | 内容 |
 |---|---|
 | （上一轮） | `b14e745` — 12-09 快照 + SKILL.md 压缩（v2.62.0） |
-| （本轮） | 12-10 快照 + 共享 pitfalls §陷阱 57（两库同步）+ SKILL.md 索引行更新（v2.63.0） |
+| **本库 `e095caa`** | 12-10 快照 + 共享 pitfalls §陷阱 57 + SKILL.md 索引行更新（v2.63.0）—— 3 文件 211 行 |
+| **姊妹库 `eaee87e`** | 仅同步共享 pitfalls §陷阱 57（1 文件 74 行）—— **姊妹她自己的在制品（SKILL.md / `.index-snapshot.json` / 3 个新增文件）未被触碰** |
+
+**共享文件一致性**：两库的 `references/shared-proxy-service-pitfalls.md` **逐字节相同**
+（sha1 `e027229cb51526bddea3a02db9cc2648bf702489`，170,377 bytes，各 57 sections）⇒
+**用增量 `git apply` 同步**（不是 `cp` 覆盖），零冲突（§0.11 笔记②）。
 
 **推送通道**：`check_git_channel.py` → `:443` 3/3 OK、`:22` 3/3 OK
 ⇒ **HTTPS 可用**，但按 §陷阱 30 与姊妹 KB 的既有惯例**优先走 SSH**
 （`git push git@github.com:inexbot/inexbot-knowledge-base.git main:main`），
 避开 github.com:443 的间歇性超时（每次失败要等 ~130s）。
+⇒ **两个库均一次 push 成功，未重试。**
 
-**§0.9 远端复核**：见 §三之②。
+**§0.9 远端复核**（不依赖 HTTPS，两个库都查）：
+- 本库：`merge-base --is-ancestor HEAD refs/remotes/sshcheck/main` = **YES**，
+  `rev-parse HEAD` 与 `rev-parse refs/remotes/sshcheck/main` **同为 `e095caad4e67d310bc2c5513eff0f082bcbf5332`**
+- 姊妹库：同样 **YES**，两者同为 `eaee87ec10484ae6f13f34ebccfb271791ec76d2`
+- 两个库随后 `git update-ref refs/remotes/origin/main <remote sha>` 同步陈旧跟踪 ref ⇒ `git status -sb` 均无 ahead
 
 ## 五、遗留（下一轮前置）
 
@@ -129,5 +143,6 @@ grep '^version:' SKILL.md                  # → 2.62.0（辅助信号）
 >    `git status --short` + `git ls-files --others` **双双为空**，是「无泄漏」的完整判据；
 > 2. **统计 journal 前先 `wc -l` 验输入行数 > 0**（陷阱 57）——
 >    `--since "today 00:00"` 会解析失败并静默返回 0，**用显式 `YYYY-MM-DD HH:MM:SS`**；
-> 3. **SKILL.md 字符预算**：本轮 93,312 → **93,6xx**（余量仍 ~6.4k）⇒
->    若下轮仍需压缩，用**降序**应用行号区间（或内容锚点定位），压完必跑**五问**。
+> 3. **SKILL.md 字符预算**：本轮 93,312 → **93,366**（余量仍 6,634）⇒
+>    若下轮仍需压缩，用**降序**应用行号区间（或内容锚点定位），压完必跑**五问**
+>    （⚠️ `--baseline-snapshots` 要跟着新增快照数 **+1**）。
