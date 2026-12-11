@@ -6,6 +6,11 @@
 > `inexbot-open-knowledge-base/references/kb-cron-verification-workflow.md`
 > **内容同步**（改一份要同步另一份）。姊妹侧文件名可能略有差异，
 > 若姊妹侧没有本文件，请把本文件整份复制过去。
+>
+> 📌 **配套文件**：`references/cron-round-closing-discipline.md` ——
+> **「三件每轮都可能出错、且出错时不报错」的动作**
+> （四问校验的基线要跟着新增走 / 同步共享文件时只 stage 自己那一个文件 /
+> 统计失败次数前先验输入行数 > 0）。
 
 ## 核心认知
 
@@ -1112,6 +1117,47 @@ sha1sum <our>/references/shared-proxy-service-pitfalls.md \
 > ⇒ **必须用 `git apply`（增量），不要用 `cp`（覆盖）。**
 
 ### ⚠️ 收尾的**时序**比收尾的内容更容易出错（2026-11-10 实测）
+
+> 📌 **本轮（2026-12-10）补充的三件「安静出错」的事** ——
+> `--baseline-snapshots` 基线没跟着更新 ⇒ **假红灯**；
+> 同步共享文件时 `git add -A` ⇒ **把姊妹的在制品卷进我的 commit**；
+> 统计 journal 失败次数 ⇒ **命令没跑成却输出 0**。
+> 完整版见 **`references/cron-round-closing-discipline.md`**。
+
+#### ⭐ `check_skill_md_integrity.py --baseline-snapshots` 的基线要**跟着新增走**（2026-12-10 实测）
+
+校验 3 的语义是「**压缩有没有把快照文件删掉**」⇒ 它的正确基线是
+**「压缩前 + 本轮新增的快照数」**，**不是**上一轮的数字。
+
+```bash
+# ✅ 正确：先数实际值，再拿它当基线
+N=$(ls references/crawl-state-*.md | wc -l)
+/usr/bin/python3 scripts/check_skill_md_integrity.py --baseline-snapshots "$N"
+# 然后跑第 5 问（互补：保证「每个快照都有索引行」）
+/usr/bin/python3 scripts/check_snapshot_index_coverage.py
+```
+
+**判读**：「期望 N，实际 **N+1**」= 本轮新增了快照 ⇒ **正常**，用 N+1 重跑；
+「实际 **N-1**」= **真故障**（查 `git log` 找回）。
+⚠️ FAIL 措辞「与基线不一致」**不区分「多了」和「少了」** ⇒ 极易被误读成「删了快照」。
+📌 完整版见 `references/cron-round-closing-discipline.md` §一。
+
+#### ⭐ 同步共享文件时**只 stage 自己那一个文件**（2026-12-10 实测）
+
+姊妹库的工作树里可能有**她自己的在制品**（本轮实测 4 项）⇒
+**用 `git add -A` 会把她的半成品一起提交进我的 commit**。
+⇒ **一律 `git add references/shared-proxy-service-pitfalls.md`（单个路径）**，
+共享内容用增量 `git apply` 搬（§0.11 笔记②），绝不 `cp` 覆盖。
+
+**判据要带 repo 归属**：**姊妹 repo 脏 ≠ 本库漏提交**；**本库脏 ≠ 姊妹漏提交**。
+报告里要写明「我核过了、但我没动它」。
+
+#### ⭐ 统计失败次数前**先验输入行数 > 0**（2026-12-10 实测，陷阱 57）
+
+`grep -c` 对「无匹配」和「无输入」返回**同一个 0** ⇒
+**命令失败与「真的零错误」在输出上无法区分**。
+⇒ **`grep -c` 之前先 `wc -l` 看输入行数**：**输入 0 行 + 输出 0 个匹配 = 可疑**。
+📌 完整版见 `references/cron-round-closing-discipline.md` §三。
 
 **跨 session 泄漏已复发 5 次**（10-27 / 10-28 / 10-29 / 11-06-11-07 / 11-09），
 根因从来不是「忘了做」，而是**做的顺序**：
