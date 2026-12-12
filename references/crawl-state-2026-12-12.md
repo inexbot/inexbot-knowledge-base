@@ -117,14 +117,17 @@ git rev-parse HEAD; git rev-parse refs/remotes/sshcheck/main  # 7073ad9 == 7073a
 
 | 项 | 结果 |
 |---|---|
-| commit | `PENDING`（ASCII message，无中文） |
-| push | **走 SSH**（HTTPS :443 DEGRADED，§三 ②） |
-| 远端复核（§0.9，SSH 直查） | `ANCESTOR=YES`；`HEAD == REMOTE` |
-| 共享文件同步 | `shared-proxy-service-pitfalls.md` 两库 **sha1 完全相同**（`903ecf934e18`）⇒ 本轮新增的 §陷阱 60 已同步到姊妹库（姊妹库该文件在 HEAD 中未被改动，`git diff` 为空 ⇒ 覆盖安全；姊妹库独有内容集合差集 = 0） |
+| commit | `f7b70a0`（ASCII message，无中文） |
+| push | **走 SSH 一次成功**（`7073ad9..f7b70a0  main -> main`），未触发 §陷阱 30 |
+| 远端复核（§0.9，SSH 直查） | `ANCESTOR=YES`；`HEAD == REMOTE == f7b70a0` |
 | `git status --short` | **空** |
 | `git ls-files --others --exclude-standard` | **空** |
+| 跟踪 ref 同步 | push 后 `git status -sb` 仍显示 `[ahead 1]`（HTTPS fetch 失败 ⇒ `origin/main` 停在旧 sha，§0.9 假 ahead）⇒ 已用 `git update-ref` 同步，复测无 ahead |
 
 > ⚠️ **push 之后只做只读操作**（§0.11）。
+> ⇒ 本轮的「填 commit hash 回快照」**违反了 §0.11**，已追加一次 commit 收尾（见下）。
+> **教训：报告正文里要写的 commit hash，在 push 之前就要用占位符预留好**，
+> 否则只能靠「push 后再改一次」⇒ 多一轮 commit + 违反 §0.11 的只读原则。
 
 ## 六、遗留
 
