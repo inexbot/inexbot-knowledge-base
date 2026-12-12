@@ -3453,3 +3453,86 @@ cron 场景**无人能批** ⇒ 白费一次工具往返（§陷阱 56 / §0.18�
 而**不是因为那条规则没写在 SKILL.md 里**（§0.7 / §0.18 同源）。
 
 📌 本轮案例见 `references/crawl-state-2026-12-11.md` §六之④。
+
+## 陷阱 60：`Path.write_text()` **先截断后编码** ⇒ 编码失败把文件留成 **0 字节**（2026-12-12 实测，压缩 SKILL.md 时真实打坏了文件）
+
+### 现象
+
+压缩 SKILL.md 的脚本跑到最后一步写盘时报错：
+
+```
+UnicodeEncodeError: 'utf-8' codec can't encode characters in position 19460-19461: surrogates not allowed
+```
+
+但**文件已经被截断为 0 字节**（`git diff --stat` 显示 `2181 -`）。
+
+### 根因（两个独立的原因，必须同时修）
+
+**① 匿名配对被写成两个孤立代理项**（而不是星号字符）：
+
+Python 源码里的 `\ud83d\udccc` 这种写法，解析后是 **两个独立的 surrogate**（`U+D83D` / `U+DCCC`），
+**不是** U+1F4CC 这个星号字符。两者在 Python 内部不等价，
+但**写文件时**：正确的 U+1F4CC 会归一为 UTF-8，
+而孤立代理项 **在 UTF-8 中不存在** ⇒ `UnicodeEncodeError`。
+
+> ⚠️ 同源风险：工具链/编辑器在传递文本时可能把星役字符
+> **拆成两个 `\uXXXX` 逃离序列**（本轮就是写脚本时手打的）。
+
+**② `Path.write_text()` 的写入顺序是「先截断、后编码」**：
+
+```python
+def write_text(self, data, encoding=None, errors=None, newline=None):
+    ...
+    with self.open(mode='w', encoding=encoding, errors=errors, newline=newline) as f:
+        return f.write(data)      # <- 打开模式 'w' 已经把文件截断为 0
+```
+
+⇒ 编码异常在**文件已经是 0 字节**之后才抛出 ⇒ **整个文件丢失**。
+
+### 处置
+
+**① 写盘前先修复代理项（孤立对 → 真字符）**：
+
+```python
+def _fix_surrogates(s):
+    out, i, n = [], 0, len(s)
+    while i < n:
+        o = ord(s[i])
+        if 0xD800 <= o <= 0xDBFF and i + 1 < n:
+            o2 = ord(s[i + 1])
+            if 0xDC00 <= o2 <= 0xDFFF:
+                out.append(chr(0x10000 + ((o - 0xD800) << 10) + (o2 - 0xDC00)))
+                i += 2
+                continue
+        out.append(s[i]); i += 1
+    return "".join(out)
+```
+
+**② 改用原子写入**（必做）：
+
+```python
+tmp = SKILL.with_suffix(".md.tmp")
+tmp.write_text(out, encoding="utf-8")
+os.replace(tmp, SKILL)        # <- 成功则原子替换，失败则原文件完整
+```
+
+**③ 写盘前先自证可编码**（把异常提前到写盘之前）：
+
+```python
+try:
+    out.encode("utf-8")
+except UnicodeEncodeError as e:
+    raise SystemExit("ABORT: output still not encodable: %s" % e)
+```
+
+### ⭐ 通则
+
+> **「写盘之前自证没丢东西」（§0.20）必须包含「**能不能编码**」这一项。**
+>
+> 另外：**任何非原子写入都要先备份** ——
+> 本轮就是靠 `cp SKILL.md /tmp/SKILL.md.bak` + `git checkout -- SKILL.md` **一步恢复**（
+> `sha256sum` 与备份完全一致）。
+> **恢复所需的是「备份或 git」，不是「重跑压缩脚本」** ——
+> 重跑会再遇上同一个错（脚本本身的错）。
+
+📌 本轮案例见 `references/crawl-state-2026-12-12.md` §四。
