@@ -1,24 +1,39 @@
 #!/usr/bin/env python3
 """Template: safe batch rewrite of a Markdown file.
 
-Shows the three hard rules from references/batch-rewrite-safety.md:
+Shows the hard rules from references/batch-rewrite-safety.md:
+
+CONTENT rules (2026-12-08):
   1. every replacement target must match EXACTLY ONE line (not "at least one")
   2. DELETIONS must run BEFORE replacements (a new row can share a prefix with
      a row you still have to delete -> ambiguous match -> abort)
   3. assert "nothing lost / nothing broken" BEFORE writing
 
-Rule 3 is the one that saves you: the assertion abort happens before write_text,
-so the file is never corrupted.
+WRITABLE rules (2026-12-12, trap 60) -- these are what keep the file from
+becoming 0 bytes:
+  4. repair lone surrogate pairs BEFORE encoding (they are NOT the emoji)
+  5. self-certify encodability BEFORE touching the file (out.encode("utf-8"))
+  6. write ATOMICALLY: temp file + os.replace()  (Path.write_text() truncates
+     BEFORE encoding, so an encode error leaves a 0-byte file)
+
+Rule 3+5 are the ones that save you: the assertion/abort happens before
+write_text, so the file is never corrupted.
+
+ALWAYS back the file up before running a rewrite:
+    cp SKILL.md /tmp/SKILL.md.bak-$(date +%Y%m%d-%H%M)
+Recovery is "restore from backup / git checkout", NOT "re-run the script"
+(re-running hits the same bug again).
 
 Copy this file, fill in the REPLACEMENTS / DELETIONS tables, adjust the
 assertions to your document, then run:
     /usr/bin/python3 /tmp/my_rewrite.py
 """
+import os
 import re
 import sys
 from pathlib import Path
 
-TARGET = Path("/path/to/FILE.md")          # ← change me
+TARGET = Path("/path/to/FILE.md")          # <- change me
 LINES_TO_MATCH = None                       # optional: restrict matching to a region
 
 text = TARGET.read_text(encoding="utf-8")
@@ -70,9 +85,33 @@ replace(OLD_ROW, NEW_ROW)          # (example: replacing the row just deleted
 
 out = "\n".join(lines)
 
+
+# ----------------------------------------------------------------- writable
+def fix_surrogates(s):
+    """Repair lone surrogate pairs into the real astral codepoint.
+
+    Python's "\\ud83d\\udccc" escape produces TWO lone surrogates, not the emoji
+    U+1F4CC.  Writing such text raises UnicodeEncodeError, and
+    Path.write_text() TRUNCATES THE FILE BEFORE ENCODING -> a 0-byte file.
+    """
+    res, i, n = [], 0, len(s)
+    while i < n:
+        o = ord(s[i])
+        if 0xD800 <= o <= 0xDBFF and i + 1 < n:
+            o2 = ord(s[i + 1])
+            if 0xDC00 <= o2 <= 0xDFFF:
+                res.append(chr(0x10000 + ((o - 0xD800) << 10) + (o2 - 0xDC00)))
+                i += 2
+                continue
+        res.append(s[i])
+        i += 1
+    return "".join(res)
+
+
 # ----------------------------------------------------------------- assertions
 def refs(t):
     return set(re.findall(r"references/[A-Za-z0-9_.\-]+\.md", t))
+
 
 lost = refs(text) - refs(out)
 lost_non_target = {r for r in lost if "crawl-state-" not in r}   # adapt to your doc
@@ -93,9 +132,20 @@ for key in ("name:", "description:", "version:", "last_verified:"):
 # snaps = sorted(p.stem for p in REFS_DIR.glob("crawl-state-*.md"))
 # ... expand the "A ... B" ranges in the table and assert full coverage ...
 
-# ----------------------------------------------------------------- write
+
+# ----------------------------------------------------------------- write (atomic)
+# RULE 4+5+6: repair surrogates, self-certify encodability, then write atomically.
+out = fix_surrogates(out)
+try:
+    out.encode("utf-8")
+except UnicodeEncodeError as e:
+    raise SystemExit("ABORT: output not encodable (would truncate the file): %s" % e)
+
 print("before chars : %d" % before_len)
 print("after  chars : %d  (saved %d)" % (len(out), before_len - len(out)))
 print("margin now   : %d" % (100000 - len(out)))
-TARGET.write_text(out, encoding="utf-8")
+
+tmp = TARGET.with_suffix(TARGET.suffix + ".tmp")
+tmp.write_text(out, encoding="utf-8")
+os.replace(tmp, TARGET)          # atomic: on failure the original stays intact
 print("WRITTEN OK")

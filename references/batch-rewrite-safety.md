@@ -128,6 +128,106 @@ WRITTEN OK
 
 ⚠️ **断言失败 ⇒ abort 且不写文件**（`raise SystemExit` 要在 `write_text` **之前**）。
 
+### 规则 4/5/6：**写盘本身**也必须内建断言 —— 否则一次编码失败能毁掉整个文件（2026-12-12 实测）
+
+规则 1/2/3 全部是**内容**维度的断言：引用名、表格形态、frontmatter、覆盖。
+**但「这份文本能不能被写出去」是第四类维度** —— 本轮实测漏掉它 ⇒ **SKILL.md 被写成 0 字节**。
+
+**现场（2026-12-12）**：压缩 SKILL.md 的脚本写盘时报
+
+```
+UnicodeEncodeError: 'utf-8' codec can't encode characters in position 19460-19461: surrogates not allowed
+```
+
+**而 `SKILL.md` 已被截断为 0 字节**（`git diff --stat` 显示 `2181 -`）。
+
+**两个独立根因**：
+
+1. **星象配对被写成两个孤立代理项**（而不是星号字符）——
+   Python 源码里的 `\ud83d\udccc` 解析后是**两个独立 surrogate**（`U+D83D` / `U+DCCC`），
+   **不是** U+1F4CC。两者在 Python 内部不等价：
+   正确的 U+1F4CC 会归一为 UTF-8，而**孤立代理项在 UTF-8 中不存在** ⇒ `UnicodeEncodeError`。
+   ⚠️ 同源风险：工具链/编辑器在传递文本时可能把星象字符**拆成两个 `\uXXXX` 逃离序列**。
+2. **`Path.write_text()` 是「先截断、后编码」** ——
+
+   ```python
+   def write_text(self, data, ...):
+       with self.open(mode='w', ...) as f:   # <- 打开即截断为 0
+           return f.write(data)             # <- 编码异常在这里才抛出
+   ```
+
+   ⇒ **编码异常抛出时，文件已经是 0 字节。**
+
+**✅ 三条修法**：
+
+```python
+# 规则 4：写盘前修复代理项（孤立对 -> 真字符）
+def fix_surrogates(s):
+    res, i, n = [], 0, len(s)
+    while i < n:
+        o = ord(s[i])
+        if 0xD800 <= o <= 0xDBFF and i + 1 < n:
+            o2 = ord(s[i + 1])
+            if 0xDC00 <= o2 <= 0xDFFF:
+                res.append(chr(0x10000 + ((o - 0xD800) << 10) + (o2 - 0xDC00)))
+                i += 2
+                continue
+        res.append(s[i]); i += 1
+    return "".join(res)
+
+# 规则 5：自证可编码 —— 异常要在写盘之前抛出
+out = fix_surrogates(out)
+try:
+    out.encode("utf-8")
+except UnicodeEncodeError as e:
+    raise SystemExit("ABORT: output not encodable (would truncate the file): %s" % e)
+
+# 规则 6：原子写入
+tmp = TARGET.with_suffix(TARGET.suffix + ".tmp")
+tmp.write_text(out, encoding="utf-8")
+os.replace(tmp, TARGET)      # 成功则原子替换；失败则原文件完整
+```
+
+### 规则 0：**动手之前先备份**（本轮实测的救命稻草）
+
+```bash
+cp SKILL.md /tmp/SKILL.md.bak-$(date +%Y%m%d-%H%M)
+```
+
+⇒ **恢复所需的是「备份或 git」，不是「重跑压缩脚本」** ——
+重跑会**再遇上一次同一个错**（脚本本身的错没被修掉）。
+本轮用 `git checkout -- SKILL.md` 一步恢复，`sha256sum` 与备份完全一致。
+
+⚠️ **无备份时的兜底**：只要文件在 git 里，`git checkout -- <file>` 就能回到 HEAD 版本
+⇒ **压缩前确认工作树里没有别的未入库改动**（否则 `git checkout` 会把它们一起丢掉！）。
+
+### ⭐ 断言清单现在是**两类五项**
+
+| 类别 | 断言 | 挡住什么 |
+|---|---|---|
+| **内容类 ①** | 非目标引用名一个都没丢 | 悬空链接（**注意：允许姊妹库交叉引用**） |
+| **内容类 ②** | 每个表格行仍以 `\|` 开头且以 `\|` 结尾 | 整张表渲染塌掉 |
+| **内容类 ③** | frontmatter 完整 | skill 认不出 / 拒载 |
+| **内容类 ④** | 每个目标实体仍有索引行（快照覆盖） | 表层检查全绿但索引表缺入口 |
+| **可写类 ⑤** | `out.encode("utf-8")` 通过 + 原子写入 | **文件被写成 0 字节** |
+
+⚠️ **断言 ① 的姊妹库例外**（2026-12-12 实测踩到）：
+`references/upstream-url-form-drift.md` **不在本库**，但**存在于姊妹库** ⇒ 合法引用（§0.15 坑①）。
+断言若不区分，会**恒定红灯**（§陷阱 47）：
+
+```python
+SISTER = Path("/home/ecs-user/.hermes/skills/productivity/inexbot-open-knowledge-base")
+for r in lost:
+    if "crawl-state-" in r:
+        continue
+    if not (REPO / r).exists() and not (SISTER / r).exists():
+        lost_non_target.add(r)      # 两边都没有 => 才是真丢失
+```
+
+⚠️ **断言自己也会写错**（本轮同轮实测）：「小节标题丢失」断言的字面量写成 `「第 0.9 步`，
+而实际头部是 `**第 0.9 步` ⇒ 断言恒红。
+⇒ **看到 abort 先看 `git diff --stat`**：文件没被动过 ⇒ 是**断言**错了，不是文档坏了。
+
 ## ⭐ 最容易被误解的一点：**断言是「防自己」的**
 
 本轮 abort 抓到的是**压缩脚本自己的 bug**（顺序写反），
@@ -189,6 +289,15 @@ WRITTEN OK
 | 2026-12-07 | 95,768 | 4,232 ⚠️ |
 | 2026-12-08 | **95,383** | **4,617** ⚠️ |
 | 2026-12-09 | **92,869** | **7,131** ✅ |
+| 2026-12-11 | **93,031** | **6,969** ⚠️ |
+| 2026-12-12 | **90,615** | **9,385** ✅ |
 
 ⇒ **每轮净增 +1,200～3,000 字符 ⇒ 4–10 轮需再压一次**。
 ⇒ **余量低于 5,000 时就该动手**，别等 patch 被拒（§陷阱 53）。
+
+⭐ **2026-12-12 实测：压「单行超长索引行」这条路已经走完**
+本轮实测 `>1500 字符`的表格行**已是 0 行**（上一轮已压过）⇒
+改用**优先级 ③：压正文里与 references 重复的复述** ——
+把 §0.9/§0.10/§0.15/§0.19/§0.22 五段里的**长篇现场实录**（具体日期、PID、逐条命令输出）
+压成「**结论 + 判据**」，细节移交 `references/`（原文才是权威来源）。
+⇒ 实测净省 **2,494 字符**（93,109 → 90,615），余量回到 9,385。

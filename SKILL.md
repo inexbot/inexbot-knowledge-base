@@ -1,8 +1,8 @@
 ---
 name: inexbot-knowledge-base
 description: "纳博特科技知识库 RAG：每天定时爬取 doc.inexbot.com，由 hermes-skill-proxy 在请求时进行内存检索并注入 system prompt。"
-version: 2.66.0
-last_verified: 2026-12-11
+version: 2.68.0
+last_verified: 2026-12-13
 author: Hermes Agent
 license: MIT
 metadata:
@@ -132,6 +132,8 @@ python3 ~/.hermes/skills/productivity/inexbot-knowledge-base/scripts/crawler.py 
 | `scripts/test_snapshot_index_coverage.py` | **快照索引覆盖守卫的回归测试**：三个合成样本 —— case1「区间完整」期望 **exit 0**、case2「区间起点跳过某文件」期望 **exit 1**、case3「`+` 分段留洞」期望 **exit 1** ⇒ 三者都符合才 `REGRESSION_OK`。⚠️ 样本都要跑（§0.17）：只跑完好样本查不出**假绿**，只跑损坏样本查不出**恒红** ⇒ **「恒红」与「恒绿」同样无用** |
 | `scripts/test_skill_md_integrity.py` | **四问校验的回归测试**：两个合成样本 —— case1「完好 + 占位符」期望 **exit 0**、case2「悬空引用」期望 **exit 1** ⇒ 两者都符合才 `REGRESSION_OK`。⚠️ 两个样本都要跑（§0.17）⇒ **任何「用来发现别人坏了」的守卫脚本，其判据自己也是未验证代码 ⇒ 入库前必须双样本验证** |
 | `scripts/check_reload_timer.py` | **重载链守卫**（2026-11-06 新增，2026-11-07 重写）：判 proxy 的 5h 自动重载链是否还活着。⚠️ 判据是「age < RELOAD 的非主线程里最老的那一个」**且**「`/health` 的 docs == 磁盘条目数」——**不要用「age 落在 5h 附近」**（约 70% 概率假阳性，§陷阱 21） |
+| `scripts/check_duplicate_blocks.py` | ⭐ **重复块守卫**（2026-12-13 新增，§0.24）：查「同一段内容在同一个文件里出现两次」——**压缩/改写脚本的第 5 类损坏**（多出来的段落**不违反**四问/五问的任何一条判据 ⇒ 那些守卫全绿）。判据 = **最大公共连续行段 ≥ 3 行**（行先规范化：剥 `>` 引述 + 折叠空白；**围栏代码块整体屏蔽**）。⚠️ **不要用固定宽度滑窗**（块长不是窗口整数倍时永远对不齐 ⇒ 假绿）。⚠️ `check_shared_pitfalls_structure.py` 对 SKILL.md 报 `[NO_SECTIONS]` ⇒ 那是「不适用」**不是**「通过」 |
+| `scripts/test_check_duplicate_blocks.py` | **重复块守卫的回归测试**：双样本 —— case1「完好」期望 **exit 0**、case2「含重复段」期望 **exit 1** ⇒ 两者都符合才 `REGRESSION_OK`。⚠️ 两个样本都要跑（§0.17）—— 本轮第一版（固定滑窗）就是被这个测试当场抓住假绿的 |
 
 > 💡 **别再手搓那三条命令查部署状态** —— 用 `check_proxy_env.py`（2026-11-06 从姊妹 KB 同步）：
 > ```bash
@@ -279,6 +281,36 @@ md slug 解析失败 / sitemap `&amp;` 未转义**这四类故障**完全无感*
 > ⇒ **带 `error:` 时，报告正文里的「已提交/已推送」一律当作未完成，重新核对。**
 > ⇒ **本轮对策：把 commit + push 放在生成报告正文之前**，别放在最后。
 >
+> ⭐ **2026-12-12 实测补：「一律作废」过于绝对 —— 应改为「需独立复核」**
+> 12-11 那轮 `Last run` = **`error: HTTP 429`**（本轮开局实测）。
+> 按上面那条，报告正文里的提交结论应**全部作废** ⇒ 但本轮**独立复核**的结果是：
+>
+> ```bash
+> git status -sb                                        # 工作树干净
+> git show HEAD:SKILL.md | grep '^version:'              # 2.65.0
+> grep '^version:' SKILL.md                              # 2.65.0  ⇒ ② == ③
+> git merge-base --is-ancestor HEAD refs/remotes/sshcheck/main   # YES
+> git rev-parse HEAD; git rev-parse refs/remotes/sshcheck/main  # 7073ad9 == 7073ad9
+> ```
+>
+> **实测：工作树干净、② == ③、HEAD == REMOTE == `7073ad9`**，
+> 且 12-11 三个文件的 mtime（11:21:31 / 11:22:05 / 11:22:37）**全部早于**最后一次 commit（11:22:51）⇒ §0.7 时戳自检也过。
+> ⇒ **12-11 那轮的 commit + push 真的落地了** —— 429 发生在**报告正文生成之后**，
+> 即**收尾动作已完成，只是报告没投递出去**。
+>
+> ✅ **收紧后的判据**（与 §0.12 / §0.19 收敛到同一条）：
+>
+> | 上一轮状态 | 判据 | 处置 |
+> |---|---|---|
+> | `Last run` 带 `error:` | **独立复核**：`git status --short` 空 + §0.9 直查远端 `HEAD == REMOTE` | ✅ 成立 ⇒ **不必重做**；❌ 不成立 ⇒ 补做 |
+> | `Last run` = `ok` | 同上（**更要查** —— §0.19：泄漏可与「完全成功」同时成立） | 同上 |
+>
+> ⇒ **判据从「上一轮是否被打断」改成「工作树此刻是否干净 + 远端此刻是否已含 HEAD」**
+> —— **`Last run` 是零信息量的信号**（§0.13 / §0.19 已两次确认）。
+> ⚠️ 但**「独立复核」这一步绝不能省** —— 12-11 若不做复核就重做，会重复 push 已存在的 commit
+> （§陷阱 15 的 non-fast-forward）。
+> 📌 完整案例见 `references/crawl-state-2026-12-12.md` §三 ①。
+>
 > ⭐ **2026-11-11 实测：11-10 那轮又是同一形态**（`Last run: 2026-11-10T11:28:39 error: RuntimeError: HTTP 429`），
 > 报告正文第 5 节写「### 提交与推送（已核验干净）」「✅ `c539eef..36e50f7`」——
 > **实测工作树仍有 4 个文件 `M`（168 行）没进库**。这是**跨 session 泄漏第 5 次**复现。
@@ -357,6 +389,18 @@ md slug 解析失败 / sitemap `&amp;` 未转义**这四类故障**完全无感*
 > （GnuTLS -110 → 130s 连接超时）⇒ 改走 `git push git@github.com:inexbot/inexbot-knowledge-base.git main:main`
 > ⇒ **一次成功**）⇒ **不要在 HTTPS 端点上连等 130s 超时**。
 >
+> ⭐ **2026-12-12 实测：push 之前先跑 `check_git_channel.py`，别等失败才发现通道坏了**
+> 本轮开局探测：**`github.com:443` = DEGRADED（1/3 OK，2/3 TimeoutError）**，
+> 而 **`:22` = 3/3 OK**。⇒ 直接走 SSH push，**两次 push 都一次成功**
+> （`7073ad9..f7b70a0`、`f7b70a0..a44c61e`），**全程没等过一次 130s 超时**。
+> ⇒ **「HTTPS 曾经能用过」不代表「现在还能用」**（§陷阱 30 的通道是**漂移变量**）。
+> ⇒ **成本 < 1s 的探测，能省掉最多 2×130s 的等待** —— 值得每轮开局跑一次。
+>
+> ⚠️ **顺带实测：push 后 `git status -sb` 仍显示 `[ahead 1]`** —— push 返回
+> `7073ad9..f7b70a0  main -> main`（**成功**），但跟踪 ref `origin/main` 停在旧 sha
+> （HTTPS fetch 失败导致）⇒ **「已推送却显示 ahead」的假绿灯又出现一次**
+> ⇒ 处置同下：用 `git update-ref` 同步跟踪 ref，**别重复 push 已存在的 commit**。
+>
 > ⚠️ **「`Last run` = `ok`」不代表上一轮成果已入库**（2026-11-22 实测）
 > ⇒ 判据从「上一轮是否被打断」改成「**工作树此刻是否干净**」（与 §0.10 / §0.12 收敛）。
 >
@@ -419,6 +463,16 @@ md slug 解析失败 / sitemap `&amp;` 未转义**这四类故障**完全无感*
 > **⇒ 编排上必须给收尾预留工具预算**（改+commit+push+复核 ≈ 20%）：
 > **「跑不完的检查」可以留到下一轮，「没入库的改动」下一轮只会变成「上一轮的遗留」——
 > 后者代价永远更大。**
+>
+> ⚠️ **2026-12-12 实测补：报告正文里要写的 commit hash，必须在 push 之前用占位符预留**
+> 本轮 push 完成后才想起「快照里的 commit hash 还是 `PENDING`」⇒ **在 push 之后又改了一次文件**
+> ⇒ 只能**再走一轮 `add → commit → push`**（本轮即如此，多了一个 commit `a44c61e`）。
+> ⇒ 这**同时违反 §0.11**（「push 之后只做只读操作」）**并多花一轮工具预算**。
+>
+> ✅ **正确做法**：写快照正文时就把 commit hash 写成**占位符**（如 `` `PENDING` ``），
+> 并在**同一次 commit 之前**用一句「commit hash 见 `git log -1`」交差；
+> 或者**把「收尾表」整段留在 commit 之后生成，但只作为最终回复正文（不改文件）**。
+> ⇒ **判据：凡是「要写进仓库文件」的字段，必须在 push 前就定稿。**
 >
 > 📌 完整操作步骤见 `references/kb-cron-verification-workflow.md`「收尾的时序」一节。
 
@@ -494,6 +548,49 @@ md slug 解析失败 / sitemap `&amp;` 未转义**这四类故障**完全无感*
 >
 > ⇒ **每轮 cron 顺手跑一次**，接近上限就主动瘦身，别等 patch 被拒才反应。
 > 📌 完整处置流程见共享 pitfalls **§陷阱 53**（本 KB 的复发案例）。
+>
+> ⚠️⚠️ **2026-12-12 实测：压缩前必须先备份，且写入必须「原子 + 可编码」——
+> 否则一次编码失败能把 SKILL.md 写成 0 字节（§陷阱 60）**
+>
+> 本轮压缩 SKILL.md 时，脚本写盘报 `UnicodeEncodeError: surrogates not allowed`，
+> **而文件已被截断为 0 字节**（`git diff --stat` 显示 `2181 -`）。
+> 两个独立根因：
+> ① **星象配对被写成两个孤立代理项**（Python 源码里的 `\ud83d\udccc`
+>    解析后是**两个独立 surrogate**，**不是** U+1F4CC ⇒ UTF-8 里不存在）；
+> ② **`Path.write_text()` 是「先截断、后编码」** ⇒ 编码异常抛出时文件**已经是 0 字节**。
+>
+> ✅ **压缩前的两条硬性准备**（缺一条都可能丢掉整个 SKILL.md）：
+>
+> ```bash
+> # ① 备份（恢复靠它，不靠"重跑脚本"——重跑会再遇同一个错）
+> cp SKILL.md /tmp/SKILL.md.bak-$(date +%Y%m%d-%H%M)
+> ```
+>
+> ```python
+> # ② 写盘前修复代理项 + 自证可编码 + 原子写入
+> def _fix_surrogates(s):
+>     out, i, n = [], 0, len(s)
+>     while i < n:
+>         o = ord(s[i])
+>         if 0xD800 <= o <= 0xDBFF and i + 1 < n:
+>             o2 = ord(s[i + 1])
+>             if 0xDC00 <= o2 <= 0xDFFF:
+>                 out.append(chr(0x10000 + ((o - 0xD800) << 10) + (o2 - 0xDC00)))
+>                 i += 2
+>                 continue
+>         out.append(s[i]); i += 1
+>     return "".join(out)
+>
+> out = _fix_surrogates(out)
+> out.encode("utf-8")            # ← 自证可编码：异常要在写盘之前抛出
+> tmp = SKILL.with_suffix(".md.tmp")
+> tmp.write_text(out, encoding="utf-8")
+> os.replace(tmp, SKILL)          # ← 原子替换：失败则原文件完整
+> ```
+>
+> ⚠️ **恢复所需的是「备份或 git」，不是「重跑压缩脚本」** —— 本轮用
+> `git checkout -- SKILL.md` 一步恢复，`sha256sum` 与备份完全一致。
+> 📌 完整分析见共享 pitfalls **§陷阱 60**。
 
 > ⚠️ **第 0.15 步（2026-12-02 实测）：压缩 SKILL.md 之后必须跑「四问校验」**
 
@@ -758,6 +855,72 @@ md slug 解析失败 / sitemap `&amp;` 未转义**这四类故障**完全无感*
 > 两者需要不同的护栏**（新增：替换前核对每个区块的**首行原文**）。
 > 📌 **完整方法论 + 可复用模板见 `references/batch-rewrite-safety.md`
 > 与 `templates/safe_batch_rewrite.py`。**
+>
+> ⭐ **2026-12-12 实测补：断言本轮实际拦下「我自己」的两次 bug（两次都在写盘前 abort）**
+> ① **「非目标引用名丢失」断言拦下一个姊妹库的交叉引用** ——
+>    `references/upstream-url-form-drift.md` **不存在于本库**，但**存在于姊妹库** ⇒ 合法引用
+>    （§0.15 坑①）。**断言必须允许姊妹库交叉引用**：
+>    ```python
+>    for r in lost:
+>        if "crawl-state-" in r:
+>            continue
+>        if not (REPO / r).exists() and not (SISTER / r).exists():
+>            lost_non_target.add(r)      # 两边都没有 ⇒ 才是真丢失
+>    ```
+>    ⚠️ 否则断言会**恒定红灯**（§陷阱 47：告警疲劳 ⇒ 真故障被淹没）。
+> ② **「小节标题丢失」断言写错了字面量** —— 头部是 `**第 0.9 步`，不是 `「第 0.9 步`。
+> ⇒ **断言写错时，abort 的是自己的断言而不是文档** —— 症状与「文档被写坏」相同，
+>    但 `git diff` 为空（文件没动）⇒ **看到 abort 先看 `git diff --stat` 判断文件是否被动过**。
+>
+> ⭐⭐ **因此断言清单要补两类**（本轮实测）：
+> | 类别 | 断言 | 挡住什么 |
+> |---|---|---|
+> | **内容类** | 非目标引用名零丢失（**允许姊妹库交叉引用**）/ 表格行形态 / frontmatter / 快照覆盖不降 | 文档被改坏 |
+> | **可写类** | `out.encode("utf-8")` 通过 + 原子写入（§0.14 陷阱 60） | **文件被写成 0 字节** |
+
+> ⚠️ **第 0.23 步（2026-12-12 实测）：写入类脚本的「写盘」也必须内建断言 ——
+> 断言清单要含「可写类」，不然一次编码失败能毁掉整个 SKILL.md**
+>
+> §0.20/§0.22 的断言全在**内容**维度（引用名 / 表格形态 / frontmatter / 覆盖）。
+> **本轮暴露了第四类**：「这份文本**能不能被写出去**」。
+>
+> - **现象**：压缩脚本写盘报 `UnicodeEncodeError: surrogates not allowed`，
+>   **而 `SKILL.md` 已被截断为 0 字节**（`git diff --stat` 显示 `2181 -`）。
+> - **根因 ①**：Python 源码里 `\ud83d\udccc` 解析成**两个孤立代理项**（不是 U+1F4CC）。
+> - **根因 ②**：`Path.write_text()` **先截断、后编码** ⇒ 异常抛出时文件已是 0 字节。
+> - **恢复**：`git checkout -- SKILL.md`（sha256 与备份一致）⇒ **恢复靠备份/git，不靠重跑脚本**。
+> - **修法**：写盘前 `_fix_surrogates()` + `out.encode("utf-8")` 自证 + **原子写入**（`.tmp` → `os.replace()`）。
+>
+> ⇒ **§0.14 已加「压缩前备份」与「原子写入」两条硬性准备**（别只在这里看一次）。
+> 📌 完整分析见共享 pitfalls **§陷阱 60**；本轮案例见 `references/crawl-state-2026-12-12.md` §四。
+>
+> ⚠️ **第 0.24 步（2026-12-13 实测）：「重复块」是压缩/改写脚本的**第 5 类**损坏 ——
+> 而四问校验与五问校验**全部查不出来**
+>
+> 12-12 那轮的压缩脚本**把同一段 878 字符的引用块写了两遍**
+> （`SKILL.md` 第 857–877 行 ≡ 第 895–915 行，逐字节相同）。
+> **四问校验全绿**（表格行形态合法 / frontmatter 完整 / 快照一个没删 / 引用都存在），
+> **五问校验也全绿**（快照覆盖 43/43）——
+> 因为**重复不等于缺失**：多出来的一段不违反上面任何一条判据。
+>
+> ⚠️ **既有守卫为什么查不到**：
+> `check_shared_pitfalls_structure.py` 只认 `## 陷阱 N` 标题 ⇒ 对 SKILL.md
+> 报 **`[NO_SECTIONS]`** ⇒ **那是「不适用」，不是「通过」**（§陷阱 47 的变体：
+> 恒绿守卫比恒红更危险）。
+>
+> ✅ **新增守卫：`scripts/check_duplicate_blocks.py`**
+> ```bash
+> /usr/bin/python3 scripts/check_duplicate_blocks.py SKILL.md references/*.md
+> # exit 0 = 无重复块；exit 1 = 有重复块（打印重复的两段行号）
+> /usr/bin/python3 scripts/test_check_duplicate_blocks.py   # REGRESSION_OK（双样本）
+> ```
+> **判据 = 「最大公共连续行段 ≥ 3 行」**（行先规范化：剥 `>` 引述 + 折叠空白；
+> **围栏代码块整体屏蔽** —— 围栏里重复的命令是合法的）。
+> ⚠️ **不要用「固定宽度滑窗」** —— 本轮第一版就是这么写的（window=6），
+> 双样本回归立刻抓到：**块长不是窗口整数倍时永远对不齐** ⇒ 假绿。
+> ⇒ **必须用「最大重复run」算法**（本轮第二版）。
+> 📌 完整案例见 `references/crawl-state-2026-12-13.md`。
+>
 
 
 
@@ -926,7 +1089,7 @@ md slug 解析失败 / sitemap `&amp;` 未转义**这四类故障**完全无感*
 | **`references/upstream-url-suffix-routing.md`** | ⭐ **上游改「URL 形态」（2026-11-19 新增，2026-11-21 扩）**：`.html` 后缀路由导致引用链接 100% 404 / 根因（index key 丢失「目录页 vs 普通页」信息）/ 判别三形态法 / sitemap 形态取判据 / 修复清单（crawler + proxy + 6 个审计脚本）/ 顺带修掉的两个假阳性（字面 ZWSP 被吞、漂移探针 100% HTTP404）/ 「先部署 + 先提交再写报告」教训 / ⭐ **§0（2026-11-21）：上游「URL 形态」是反复漂移的变量** —— 三档判别表（裸路径路由 / 只认后缀 / 两套并存）+ **处置原则表**（收紧 ⇒ 全套修复；放宽 ⇒ **不改代码**）+ **「探测必须用 index.json 的真实条目，别手拼 URL」**（手拼 `/zh/操作手册`+`.html`=404 会误判）/ **绝不因裸形态可用就删 `url_suffix` 兼容层** |
 | **`references/skill-md-integrity-and-probe-reading.md`** | ⭐ **改 SKILL.md 之后怎么确认没改坏 + 探针输出里的「假 FAIL」怎么读**（2026-12-02 新增）：**SKILL.md 四问校验**（frontmatter 完整 / 表格行 0 处畸形 / reference 快照文件一个没删 / 被引用的 reference 都存在 —— **姊妹 KB 的交叉引用不算缺失**）+ **压缩历史快照行的推荐手法与体积基线**（90,336 → 87,079）+ ⚠️ **「存在性检查报一批缺失」先怀疑自己脚本的路径拼接**（§陷阱 26/40 家族：拼成 `references/references/x.md`）+ **⭐ 探针「假 FAIL」判读表** —— `check_url_forms.py` 会把**目录页**用 `.html` 打的 404 打印成 `FAIL html 404`（实测 5 条，**不是故障**：目录页要 `/index.html`）⇒ **看末尾 VERDICT 行 + 用 `check_citation_links.py`（75/75 全 200）交叉验证**，别把探针明细 FAIL 直接当故障抄进报告 |
 | **`references/cron-round-closing-discipline.md`** | ⭐ **cron 轮次「收尾纪律」（2026-12-10 新增）**：**三件每轮都可能出错、且出错时不报错**的动作 —— ① **`--baseline-snapshots` 是绝对计数** ⇒ 新增快照必然让四问校验的校验 3 **假红灯**（「多了」与「少了」措辞不区分）⇒ **先 `ls crawl-state-*.md \| wc -l` 取基线再校验**，并配合第 5 问（快照索引覆盖）② **同步共享文件时只 `git add <单个路径>`**，绝不用 `git add -A` —— 姊妹可能有在制品，`-A` 会把她的半成品卷进我的 commit；她的脏 ≠ 我的泄漏（判据要带 repo 归属）③ **统计失败次数前先 `wc -l` 验输入行数 > 0**（恒绿守卫 vs 恒红，陷阱 57）＋ **「姊妹在我之后又提交了」不影响我的 push 判定**（`--is-ancestor` 判「我的 commit 在不在远端历史」，不是「远端 HEAD 是不是我的」） |
-| **`references/batch-rewrite-safety.md`** | ⭐ **批量改写脚本的安全性（2026-12-08 新增）**：压缩 / 合并 / 重写表格行时的**三条硬规则** —— ① 每个替换目标必须断言「**恰好**匹配一行」（多匹配 = bug，不是 warning）② **删除必须排在替换之前**（新行可能与待删行同前缀 ⇒ 匹配歧义）③ 写盘前断言「没丢东西 + 没弄坏」（4 类断言：非目标引用名零丢失 / 表格行形态 / frontmatter / 目标实体仍有索引行）。⭐ **断言是「防自己」的** —— 2026-12-08 首次运行即 abort，抓到的是**脚本自己的顺序 bug**，而 **abort 发生在写盘前 ⇒ 文件未被写坏**。附**压缩手法优先级**（压单行超长索引行 3,027 字符 = 95% 收益 vs 合并 4 行仅 205）+ **体积基线表** + `templates/safe_batch_rewrite.py` 可复用模板 |
+| **`references/batch-rewrite-safety.md`** | ⭐ **批量改写脚本的安全性（2026-12-08 新增，2026-12-12 扩充）**：压缩 / 合并 / 重写表格行时的**硬规则** —— ① 每个替换目标必须断言「**恰好**匹配一行」（多匹配 = bug，不是 warning）② **删除必须排在替换之前**（新行可能与待删行同前缀 ⇒ 匹配歧义）③ **按行号区间替换必须降序应用**（行号位移破坏定位）④ 写盘前断言「没丢东西 + 没弄坏」（4 类**内容**断言）⭐ **+ 第 5 类「可写」断言（2026-12-12）**：`out.encode("utf-8")` 自证 + **原子写入**（`.tmp` → `os.replace()`）⇒ 否则一次编码失败能**把 SKILL.md 写成 0 字节**（§陷阱 60）＋ **动手前先 `cp` 备份**（恢复靠备份/git，不靠重跑脚本）＋ 断言 ① **必须允许姊妹库交叉引用**（否则恒红）。⭐ **断言是「防自己」的** —— 2026-12-08 首次运行即 abort，抓到的是**脚本自己的顺序 bug**；2026-12-12 同轮又抓到**自己的两处断言 bug**（姊妹交叉引用误判 + 字面量写错）—— **abort 发生在写盘前 ⇒ 文件未被写坏**。附**压缩手法优先级**（压单行超长索引行 3,027 字符 = 95% 收益 vs 合并 4 行仅 205；2026-12-12 实测 `>1500` 行已归零 ⇒ 转向「压正文复述」）+ **体积基线表** + `templates/safe_batch_rewrite.py` 可复用模板 |
 | **`references/crawl-state-2026-10-31.md`** … **`references/crawl-state-2026-12-12.md`** | ⭐ **快照总索引（43 轮）** —— **最新基线（12-12）：上游零变化 → 565 持平**（连续 **10** 次；sitemap zh **565 == 本地 565**，总 `<loc>` 1112）／ index **1,780,038 bytes**（sha12 `9f0161f1a09b`，逐字节未变）／ 漂移 **IDENTICAL**（SAME 25/25）／ 引用链接 **75/75 全 200**（含 15 目录页）／ 反查 **94/94**、真静默降级 0 ／ token 级 0 不一致／ **内存 565 == 磁盘 565**（**无需重启**）／ journal **0×500/502/Traceback**／ 上游「URL 形态」仍是 **DUAL** ⇒ **不改代码**（保留 `url_suffix`，§陷阱 43）／ `verify_kb.py` **本库 0 失败**（4 项全属 `[inexbot-open]` 死缓存）／ ⭐ **陷阱 57**：`journalctl --since "today 00:00"` 解析失败 ⇒ `grep -c` 恒 0 = **假绿灯**／ ⭐ **陷阱 60（2026-12-12 实测）**：**带 `error:` ≠ 成果作废** —— 应改为「需独立复核」，复核后若 §0.9 直查远端显示 HEAD == REMOTE 且工作树干净 ⇒ 上一轮成果成立，**不必重做**（见 12-12 快照 §三 ①）／ **历史要点**：11-19 改「URL 形态」→ 引用链接 60/60 全 404（11-20 闭环）／ 11-03～11-05 修 proxy timeout 300s→1800s（§陷阱 10/17/22）／ 12-01 SKILL.md 顶破 100,000 上限（§陷阱 53）／ 12-03 上游 562→565（+3 新页 + 7 页搬家）⇒ 清孤儿 + **proxy 显式重启**（§陷阱 54）／ 泄漏第 19 次复发（12-03 `Last run` = `error: HTTP 429`）／ ⭐ **「日志文件当进度计数器」技法**（`grep -c "HTTP"` 代替 `process(wait)`）—— 详见各文件 |
 | **`references/proxy-timeout-layer-anatomy.md`** | ⭐ **proxy → gateway → LLM 全链路超时解剖**（2026-11-04）：各层 timeout 一览 + **`gateway_timeout` 是 inactivity 不是墙钟** + 重试把 900s 乘成 2700s + api_server 无 HTTP 层超时 / **注入体积实测 11k–21k 字符**（LLM 延迟根因）/ **nginx :80 不是 proxy 消费者**（别误判）/ **改 unit 的安全做法**（锚点插入 + sha256 校验密钥）/ 「一轮全绿 ≠ 已修复」的判读 |
 | `references/proxy-runtime-freshness.md` | proxy 内存索引新鲜度（含**正确的 token 级比对方法**）、重启判据、stdout 块缓冲陷阱、重载链断链、进程内检索链路测试 |
