@@ -1,8 +1,8 @@
 ---
 name: inexbot-knowledge-base
 description: "纳博特科技知识库 RAG：每天定时爬取 doc.inexbot.com，由 hermes-skill-proxy 在请求时进行内存检索并注入 system prompt。"
-version: 2.68.0
-last_verified: 2026-12-13
+version: 2.69.0
+last_verified: 2026-12-14
 author: Hermes Agent
 license: MIT
 metadata:
@@ -31,7 +31,7 @@ metadata:
 |------|-----|
 | 源站 | https://doc.inexbot.com |
 | 内容 | 纳博特控制器/示教器/工艺/通讯等技术文档 |
-| 页面总数 | **565** 篇（中文站点；**⭐ 2026-12-03 上游新增 3 页（2 张 Modbus 地址表 + 「机器人控制器开箱与初始配置」）→ 562 → 565**，**同时 7 页从 `/zh/操作手册/` 搬到 `/zh/操作手册/专机手册/`（旧 URL 裸/`.html` 双双 404）**；**2026-12-09 零变化 → 565 持平（连续 7 次，索引逐字节未变）**；2026-11-25 新增「web协作示教系统操作手册」后曾连续 37 次持平；**⭐ 2026-11-19 上游切换为「`.html` 后缀路由」，见 §上游改「URL 形态」**） |
+| 页面总数 | **565** 篇（中文站点；**⭐ 2026-12-03 上游新增 3 页（2 张 Modbus 地址表 + 「机器人控制器开箱与初始配置」）→ 562 → 565**，**同时 7 页从 `/zh/操作手册/` 搬到 `/zh/操作手册/专机手册/`（旧 URL 裸/`.html` 双双 404）**；**2026-12-09 零变化 → 565 持平（连续 7 次，索引逐字节未变）；**⭐ 2026-12-14 仍零变化 → 565 持平（连续 12 次，index sha12 `9f0161f1a09b` 自 12-12 未变）****；2026-11-25 新增「web协作示教系统操作手册」后曾连续 37 次持平；**⭐ 2026-11-19 上游切换为「`.html` 后缀路由」，见 §上游改「URL 形态」**） |
 | 存储路径 | `~/.hermes/kb/inexbot/` |
 | 索引文件 | `~/.hermes/kb/inexbot/index.json` |
 | Markdown | `~/.hermes/kb/inexbot/md/` |
@@ -885,6 +885,30 @@ md slug 解析失败 / sitemap `&amp;` 未转义**这四类故障**完全无感*
 
 
 
+> ⚠️ **第 0.25 步（2026-12-14 实测）：压缩的第三优先级 = 「删正文里与 references 重复的复述」**
+> —— 当「压单行超长行」（优先级 ①）**已归零**时的唯一有效手段
+>
+> **实测**：12-14 开局 `lines >1500` 的行 **0 条** ⇒ §0.15 优先级 ① 耗尽；
+> 余量只剩 **2,894 字符**（< 5,000 阈值）⇒ 转向优先级 ③，
+> 把 **3 个「正文复述了 reference 文件」的小节**压成「决策要点 + 权威指针」
+> （共享 pitfalls §陷阱 5 / §陷阱 10 / §陷阱 17 + `proxy-timeout-layer-anatomy.md`）
+> ⇒ **97,106 → 93,764 字符（省 3,342）**，余量回到 **6,236** ✅
+>
+> ⚠️ **压缩前必须逐个核实「被删掉的内容在 reference 里确实存在」** ——
+> 否则就不是「压缩」而是**删知识**。本轮的断言之一就是：
+> `shared-proxy-service-pitfalls.md` 必须真的含有「陷阱 5 / 10 / 17 / 21」与关键短语，
+> 否则 **ABORT**。
+>
+> ⭐ **断言又抓到「我自己」的 bug**（§0.22 的价值，第 N 次复现）：
+> 补空行时我写的是**子串**断言 `out.count("§陷阱 17。") == 1`，
+> 而该串在文件里出现 **2 次**（其中 1 处是 12-05 段里**本来就有的合法引用**）
+> ⇒ **assert 在写盘前炸掉，文件未被写坏** ⇒ 改用**整行相等**匹配后通过。
+> ⇒ **通则：断言要断言「整行」而不是「子串」** —— 子串会出现「合法的第二处引用」，
+> 让断言恒红（§陷阱 47：告警疲劳）。
+>
+> 💡 **压缩后必跑**（本轮全绿）：四问校验（`--baseline-snapshots` 传当前快照数）
+> ＋ 第五问（快照索引覆盖）＋ 重复块守卫（§0.24）。
+>
 > ⚠️ **第 2 步若报 `orphan md > 0`**（md/raw 文件数 > index 条目数，但 index 条目数没变）
 > = **上游把页面搬了目录**（改了 URL 路径），不是内容变更。
 > `crawler.py` 增量爬虫**不会**清理旧 slug → 必须补跑 `refresh_drift.py`（唯一会清孤儿的脚本），
@@ -1045,13 +1069,13 @@ md slug 解析失败 / sitemap `&amp;` 未转义**这四类故障**完全无感*
 
 | 文件 | 覆盖内容 |
 |---|---|
-| **`references/shared-proxy-service-pitfalls.md`** | ⭐ **两个 KB 共用的 proxy 服务运维坑（跨 KB 权威来源）**：**§陷阱 1–61 全谱**。**最会改变操作方式的条目**（括号内为陷阱号）：并发 restart 打断探针（1）/ 健康检查须重试（2）/ HTTP 状态码判读表（3）/ commit message 须纯 ASCII（5）/ policy 拦截总清单（6）/ 上游 timeout → 随机 502（10）/ 漏拼 `.md` 后缀 → 全量假阳性（11）/ 姊妹 agent 会改你的 SKILL.md（13）/ `--amend` 后 push → non-fast-forward（15）/ 箭头 `→` 也被 `variation_selector` 拦（16）/ 502 归因法（17）/ token 比对字段名写错（18）/ 判重载链看线程 age（21）/ 反查归一化**按 KB 分开**（24）/ cron 里别用内联脚本（29）/ github.com:443 不稳（30）/ 共享文件被并发 patch 拼坏（31）/ push 被超时捏断 → §0.9 直查远端（38）/ 上游改「URL 形态」→ 引用链接 100% 404（39）/ **URL 形态反复漂移 ⇒ 绝不删 `url_suffix`**（43）/ 「写报告」不是最后一步（44）/ 恒红与恒绿同样无用（47）/ `build_search_index()` 静默吞字段（51）/ 版本号一致是假绿灯（52）/ SKILL.md 100k 字符硬上限（53）/ 上游「路径搬家」→ 必须显式重启 proxy（54）/ 守卫脚本自己第一次跑 = 高危（55）/ `python3 -c` 会被 policy 卡死（56）/ **`journalctl --since "today 00:00"` 解析失败 ⇒ 计数恒 0 = 假绿灯（57）** / ⭐ **「姊妹有进程在跑」不足以定性失败项 ⇒ 须等它跑完再测一次（58）** / ⭐ **查姊妹链路状态也不能用 `python3 -c`（59）** / ⭐ **`Path.write_text()` 先截断后编码 ⇒ 编码失败留成 0 字节（60）** / ⭐ **「重复块」是改写脚本的第 5 类损坏 ⇒ 四问/五问校验全查不出（61）**　⚠️ **其余各条见原文 —— 原文才是权威来源**。|
+| **`references/shared-proxy-service-pitfalls.md`** | ⭐ **两个 KB 共用的 proxy 服务运维坑（跨 KB 权威来源）**：**§陷阱 1–61 全谱**。**最会改变操作方式的条目**（陷阱号）：并发 restart 打断探针（1）/ 健康检查须重试（2）/ commit message 须纯 ASCII（5）/ policy 拦截总清单（6）/ 上游 timeout → 随机 502（10）/ 漏拼 `.md` 后缀 → 全量假阳性（11）/ 姊妹 agent 会改你的 SKILL.md（13）/ `--amend` 后 push → non-fast-forward（15）/ 502 归因法（17）/ token 比对字段名写错（18）/ 判重载链看线程 age（21）/ 反查归一化**按 KB 分开**（24）/ cron 里别用内联脚本（29）/ github.com:443 不稳（30）/ 共享文件被并发 patch 拼坏（31）/ push 被捏断 → §0.9 直查远端（38）/ 上游改「URL 形态」→ 引用链接 100% 404（39）/ **形态反复漂移 ⇒ 绝不删 `url_suffix`**（43）/ 「写报告」不是最后一步（44）/ 恒红与恒绿同样无用（47）/ 版本号一致是假绿灯（52）/ SKILL.md 100k 上限（53）/ 上游「路径搬家」→ 显式重启 proxy（54）/ 守卫脚本第一次跑 = 高危（55）/ `python3 -c` 会被 policy 卡死（56）/ **journalctl 计数恒 0 = 假绿灯（57）** / **「姊妹在跑」不足以定性失败项（58）** / **查姊妹链路也不能用 `python3 -c`（59）** / **`write_text()` 先截断后编码 ⇒ 留成 0 字节（60）** / **「重复块」是第 5 类损坏 ⇒ 四问/五问查不出（61）**　⚠️ **其余各条见原文 —— 原文才是权威来源**。|
 | **`references/shared-script-sync-direction.md`** | ⭐ **共享脚本同步：「新」≠「对」——必须用损坏样本实测两个版本**（2026-11-26 新增，补充 §陷阱 45）：「哪个版本更新」与「哪个版本正确」是**两个独立问题** ⇒ 一个「内容不同但同样自洽」的版本会被判为「可以覆盖」⇒ **把有缺陷的版本覆盖了姊妹**（两边跑的是同一个 proxy）。**2026-11-26 实证**：我方 11-25 的独立重写版对「末尾孤儿体」损坏样本 **exit 0（假绿！）**，姊妹较旧版 **exit 1（正确报 `DUPLICATE_BLOCK`）** ⇒ **「新版」≠「更好」**（根因：「整段正文 sha256」替代不了「固定长度前缀签名」）。**✅ 五步纪律**：① 用真文件真实结构造损坏样本 → ② 两版各跑损坏样本 → ③ 两版各跑完好样本 → ④ 采纳「能报出损坏」的那个（两个都报不出 ⇒ 自己写判据）→ ⑤ sha1 双向核对。⚠️ **两个样本都要跑**：只跑完好样本查不出**假绿**，只跑损坏样本查不出**恒红**（§陷阱 47）⇒ **「恒红」与「恒绿」同样无用**。⚠️ 坑：直接粘贴判据会 `NameError`（姊妹版依赖 `SIG_LINES` 等定义 ⇒ 移植整个判据块或整个文件）；姊妹的成品 ≠ 可用的成品（§陷阱 46 同一根因） |
 | **`references/upstream-url-suffix-routing.md`** | ⭐ **上游改「URL 形态」（2026-11-19 新增，2026-11-21 扩）**：`.html` 后缀路由导致引用链接 100% 404 / 根因（index key 丢失「目录页 vs 普通页」信息）/ 判别三形态法 / sitemap 形态取判据 / 修复清单（crawler + proxy + 6 个审计脚本）/ 顺带修掉的两个假阳性（字面 ZWSP 被吞、漂移探针 100% HTTP404）/ 「先部署 + 先提交再写报告」教训 / ⭐ **§0（2026-11-21）：上游「URL 形态」是反复漂移的变量** —— 三档判别表（裸路径路由 / 只认后缀 / 两套并存）+ **处置原则表**（收紧 ⇒ 全套修复；放宽 ⇒ **不改代码**）+ **「探测必须用 index.json 的真实条目，别手拼 URL」**（手拼 `/zh/操作手册`+`.html`=404 会误判）/ **绝不因裸形态可用就删 `url_suffix` 兼容层** |
 | **`references/skill-md-integrity-and-probe-reading.md`** | ⭐ **改 SKILL.md 之后怎么确认没改坏 + 探针输出里的「假 FAIL」怎么读**（2026-12-02 新增）：**SKILL.md 四问校验**（frontmatter 完整 / 表格行 0 处畸形 / reference 快照文件一个没删 / 被引用的 reference 都存在 —— **姊妹 KB 的交叉引用不算缺失**）+ **压缩历史快照行的推荐手法与体积基线**（90,336 → 87,079）+ ⚠️ **「存在性检查报一批缺失」先怀疑自己脚本的路径拼接**（§陷阱 26/40 家族：拼成 `references/references/x.md`）+ **⭐ 探针「假 FAIL」判读表** —— `check_url_forms.py` 会把**目录页**用 `.html` 打的 404 打印成 `FAIL html 404`（实测 5 条，**不是故障**：目录页要 `/index.html`）⇒ **看末尾 VERDICT 行 + 用 `check_citation_links.py`（75/75 全 200）交叉验证**，别把探针明细 FAIL 直接当故障抄进报告 |
 | **`references/cron-round-closing-discipline.md`** | ⭐ **cron 轮次「收尾纪律」（2026-12-10 新增）**：**三件每轮都可能出错、且出错时不报错**的动作 —— ① **`--baseline-snapshots` 是绝对计数** ⇒ 新增快照必然让四问校验的校验 3 **假红灯**（「多了」与「少了」措辞不区分）⇒ **先 `ls crawl-state-*.md \| wc -l` 取基线再校验**，并配合第 5 问（快照索引覆盖）② **同步共享文件时只 `git add <单个路径>`**，绝不用 `git add -A` —— 姊妹可能有在制品，`-A` 会把她的半成品卷进我的 commit；她的脏 ≠ 我的泄漏（判据要带 repo 归属）③ **统计失败次数前先 `wc -l` 验输入行数 > 0**（恒绿守卫 vs 恒红，陷阱 57）＋ **「姊妹在我之后又提交了」不影响我的 push 判定**（`--is-ancestor` 判「我的 commit 在不在远端历史」，不是「远端 HEAD 是不是我的」） |
 | **`references/batch-rewrite-safety.md`** | ⭐ **批量改写脚本的安全性（2026-12-08 新增，2026-12-12 扩充）**：压缩 / 合并 / 重写表格行时的**硬规则** —— ① 每个替换目标必须断言「**恰好**匹配一行」（多匹配 = bug，不是 warning）② **删除必须排在替换之前**（新行可能与待删行同前缀 ⇒ 匹配歧义）③ **按行号区间替换必须降序应用**（行号位移破坏定位）④ 写盘前断言「没丢东西 + 没弄坏」（4 类**内容**断言）⭐ **+ 第 5 类「可写」断言（2026-12-12）**：`out.encode("utf-8")` 自证 + **原子写入**（`.tmp` → `os.replace()`）⇒ 否则一次编码失败能**把 SKILL.md 写成 0 字节**（§陷阱 60）＋ **动手前先 `cp` 备份**（恢复靠备份/git，不靠重跑脚本）＋ 断言 ① **必须允许姊妹库交叉引用**（否则恒红）。⭐ **断言是「防自己」的** —— 2026-12-08 首次运行即 abort，抓到的是**脚本自己的顺序 bug**；2026-12-12 同轮又抓到**自己的两处断言 bug**（姊妹交叉引用误判 + 字面量写错）—— **abort 发生在写盘前 ⇒ 文件未被写坏**。附**压缩手法优先级**（压单行超长索引行 3,027 字符 = 95% 收益 vs 合并 4 行仅 205；2026-12-12 实测 `>1500` 行已归零 ⇒ 转向「压正文复述」）+ **体积基线表** + `templates/safe_batch_rewrite.py` 可复用模板 |
-| **`references/crawl-state-2026-10-31.md`** … **`references/crawl-state-2026-12-13.md`** | ⭐ **快照总索引（44 轮）** —— **最新基线（12-13）：上游零变化 → 565 持平**（连续 **11** 次；sitemap zh **565 == 本地 565**，总 `<loc>` 1112）／ index **1,780,038 bytes**（sha12 `9f0161f1a09b`，逐字节未变）／ 漂移 **IDENTICAL**（SAME 25/25）／ 引用链接 **75/75 全 200**（含 15 目录页）／ 反查 **94/94**、真静默降级 0 ／ token 级 0 不一致／ **内存 565 == 磁盘 565**（**无需重启**）／ journal **0×500/502/Traceback**／ 上游「URL 形态」仍是 **DUAL** ⇒ **不改代码**（保留 `url_suffix`，§陷阱 43）／ `verify_kb.py` **本库 0 失败**（4 项全属 `[inexbot-open]` 死缓存）／ ⭐ **§0.24（12-13 实测）**：**「重复块」是改写脚本的第 5 类损坏** —— 12-12 那轮把同一段 878 字符写了两遍，而**四问校验与五问校验全部查不出**（重复 ≠ 缺失）⇒ 新增守卫 `scripts/check_duplicate_blocks.py`（判据 = 最大公共连续行段 ≥ 3 行，**固定宽度滑窗会假绿**）+ 三样本回归测试／ ⭐ **陷阱 57**：`journalctl --since "today 00:00"` 解析失败 ⇒ `grep -c` 恒 0 = **假绿灯**／ ⭐ **陷阱 60（2026-12-12 实测）**：**带 `error:` ≠ 成果作废** —— 应改为「需独立复核」，复核后若 §0.9 直查远端显示 HEAD == REMOTE 且工作树干净 ⇒ 上一轮成果成立，**不必重做**（见 12-12 快照 §三 ①）／ **历史要点**：11-19 改「URL 形态」→ 引用链接 60/60 全 404（11-20 闭环）／ 11-03～11-05 修 proxy timeout 300s→1800s（§陷阱 10/17/22）／ 12-01 SKILL.md 顶破 100,000 上限（§陷阱 53）／ 12-03 上游 562→565（+3 新页 + 7 页搬家）⇒ 清孤儿 + **proxy 显式重启**（§陷阱 54）／ 泄漏第 20 次复发（12-13 开局实测：3 文件 323 行未入库，mtime 全部晚于 commit）／ ⭐ **「日志文件当进度计数器」技法**（`grep -c "HTTP"` 代替 `process(wait)`）—— 详见各文件 |
+| **`references/crawl-state-2026-10-31.md`** … **`references/crawl-state-2026-12-14.md`** | ⭐ **快照总索引（45 轮）** —— **最新基线（12-14）：上游零变化 → 565 持平**（连续 **12** 次；sitemap zh **565 == 本地 565**，总 `<loc>` 1112）／ index **1,780,038 bytes**（sha12 `9f0161f1a09b`，逐字节未变）／ 漂移 **IDENTICAL**（SAME 25/25）／ 引用链接 **75/75 全 200**（含 15 目录页）／ 反查 **94/94**、真静默降级 0 ／ token 级 0 不一致／ **内存 565 == 磁盘 565**（**无需重启**）／ journal **0×500/502/Traceback**／ 上游「URL 形态」仍是 **DUAL** ⇒ **不改代码**（保留 `url_suffix`，§陷阱 43）／ `verify_kb.py` **本库 0 失败**（4 项全属 `[inexbot-open]` 死缓存）／ ⭐ **§0.24（12-13 实测）**：**「重复块」是改写脚本的第 5 类损坏** —— 四问/五问校验**全查不出**（重复 ≠ 缺失）⇒ 守卫 `scripts/check_duplicate_blocks.py`（判据 = 最大公共连续行段 ≥ 3 行，**固定宽度滑窗会假绿**）+ 三样本回归测试／ ⭐ **陷阱 57**：`journalctl --since` 解析失败 ⇒ `grep -c` 恒 0 = **假绿灯**／ ⭐ **陷阱 60（2026-12-12 实测）**：**带 `error:` ≠ 成果作废** —— 应改为「需独立复核」，复核后若 §0.9 直查远端显示 HEAD == REMOTE 且工作树干净 ⇒ 上一轮成果成立，**不必重做**（见 12-12 快照 §三 ①）／ ⭐ **§0.25（12-14 实测）**：**「正文复述 reference」是压缩的第三优先级** —— `>1500` 字符的单行归零后，把「正文复述了 reference 文件」的小节压成「决策要点 + 权威指针」，3 个小节省 **3,342 字符**（97,106 → 93,764，余量回到 6,236）；**压缩前必须逐个核实 reference 里确实有被删掉的内容**（否则就是在删知识）／ ⭐ **断言又抓到「我自己」的 bug**（§0.22）：补空行时用了**子串**断言 `count("§陷阱 17。") == 1`，实际该串在文件里出现 **2 次**（其中 1 处是本来就有的合法引用）⇒ assert 在**写盘前**炸掉、文件未被写坏 ⇒ **改用整行相等匹配**。／ ⭐ **12-13 那轮的泄漏复核结论**：`Last run` 带 `error:` **不等于**成果作废 —— 本轮独立复核（工作树 3 文件 `M` + mtime 全晚于 commit）= **真泄漏** ⇒ 补做（§陷阱 60）／ **历史要点**（详见各快照文件）：11-19 改「URL 形态」→ 引用链接全 404（§陷阱 39）／ proxy timeout 300s→1800s（§陷阱 17/22）／ 12-01 SKILL.md 顶破 100k 上限（§陷阱 53）／ 12-03 上游 562→565 + 7 页搬家 ⇒ 清孤儿 + **proxy 显式重启**（§陷阱 54）／ ⭐ **「日志文件当进度计数器」技法**（`grep -c "HTTP"` 代替 `process(wait)`）—— 详见各文件 |
 | **`references/proxy-timeout-layer-anatomy.md`** | ⭐ **proxy → gateway → LLM 全链路超时解剖**（2026-11-04）：各层 timeout 一览 + **`gateway_timeout` 是 inactivity 不是墙钟** + 重试把 900s 乘成 2700s + api_server 无 HTTP 层超时 / **注入体积实测 11k–21k 字符**（LLM 延迟根因）/ **nginx :80 不是 proxy 消费者**（别误判）/ **改 unit 的安全做法**（锚点插入 + sha256 校验密钥）/ 「一轮全绿 ≠ 已修复」的判读 |
 | `references/proxy-runtime-freshness.md` | proxy 内存索引新鲜度（含**正确的 token 级比对方法**）、重启判据、stdout 块缓冲陷阱、重载链断链、进程内检索链路测试 |
 | `references/upstream-url-migration.md` | 上游改 URL 路径的完整诊断流程（sitemap 查新路径 → 404/200 确认 → diff 判搬家 → refresh_drift 清孤儿 → 重启 proxy） |
@@ -1333,43 +1357,19 @@ sudo -n tr '\0' '\n' < /proc/$(pgrep -f hermes-skill-proxy.py | head -1)/environ
 
 ### ⚠️ git commit message 含中文会被 tirith 拦下（`confusable_text`，2026-10-30 现场）
 
-**症状**：`git commit -m "fix(service): 修正 systemd Environment= 块语法"` 直接被拦：
-
-```
-⚠️ Security scan — [HIGH] Confusable Unicode characters in text:
-Content contains Unicode characters visually identical to ASCII
-(math alphanumerics, Cyrillic/Greek lookalikes) appearing near ASCII text,
-which may indicate a homoglyph attack. Asking the user for approval.
-```
+**症状**：`git commit -m "fix(service): 修正 systemd Environment= 块语法"` 被本地安全扫描拦下
+（`Confusable Unicode characters`）—— **cron 场景无人能批 → 提交直接卡死**。
 
 **根因**：commit message 里**中英混排**（中文 + `Environment=` / `PROXY_PORT` 这类 ASCII 标识符）
-被本地安全扫描判成 homoglyph 风险。**cron 场景无人能批 → 提交直接卡死。**
+被判成 homoglyph 风险。**对策：commit message 用纯 ASCII**，中文说明放正文（正文/报告不受扫描限制）。
 
-**对策**：commit message **用纯 ASCII**。中文说明放正文（正文不受影响）。
-
-```bash
-# ❌ 会被拦
-git commit -m "fix(service): 修正 systemd Environment= 块语法"
-
-# ✅ 通过
-git commit -m "fix(service): correct systemd Environment= block syntax"
-
-# ✅ 需要中文说明时：-m 用 ASCII，中文放正文（文件正文/报告不受扫描限制）
-git commit -m "fix(crawler): strip zero-width chars from titles" 
-```
-
-> 💡 本 skill 仓库历史上的 commit message 大量是中文且**没有**被拦过 ——
-> 说明扫描规则是**近期新增或收紧**的。**不要**因为「以前中文 commit 能过」就继续用中文；
-> 被拦一次就立刻换 ASCII，不要重试。
-
-> ⚠️ 同类 policy 限制（本 skill 已有）：emoji 变体选择符（U+FE0F）、shell 命令里的裸 `&`、
-> URL 里的非 ASCII 路径。统一对策：**逻辑写进 `.py` 文件走文件路径执行，命令行只留纯 ASCII。**
+> 💡 两个 KB 仓库历史上大量中文 commit **没被拦过** ⇒ 扫描规则是**近期新增或收紧**的。
+> **不要**因为「以前中文能过」就继续用中文；**被拦一次就立刻换 ASCII，不要重试**。
 >
-> ⚠️ **2026-11-02 实测补充**：普通箭头 `→`（U+2192）**也会**被
-> `tirith:variation_selector` 拦下（在 heredoc 里写含箭头的说明直接被拒）。
-> **最稳的做法是用 `patch` 工具改文件**（走文件工具链，不经过 shell 命令扫描器），
-> 或把逻辑写进 `.py` 再用文件路径执行。
-> 详见 `references/shared-proxy-service-pitfalls.md` §陷阱 16。
+> ⚠️ 同类 policy 限制：emoji 变体选择符（U+FE0F）、shell 命令里的裸 `&`、URL 里的非 ASCII 路径。
+> **统一对策：逻辑写进 `.py` 文件走文件路径执行，命令行只留纯 ASCII。**
+>
+> 📌 完整版见 `references/shared-proxy-service-pitfalls.md` §陷阱 5 + §陷阱 16。
 
 ### ⚠️ restart 后第一次健康检查仍可能失败 → 必须带重试（2026-10-30 现场）
 
@@ -1426,105 +1426,32 @@ RemoteDisconnected: Remote end closed connection without response
 
 ### ⚠️ proxy 上游 read timeout 120s 太短 → 查手册类问题**随机 502**（2026-10-31 已修）
 
-**这是真实影响用户的缺陷**（不是 KB 内容问题）。
-
-**症状**：用户问「查冲压工艺手册参数」这类**会命中长手册**的问题时，**随机**返回 HTTP 502：
-
-```json
-{"error": {"message": "HTTPConnectionPool(host='localhost', port=8642): Read timed out. (read timeout=120)"}}
-```
-
-**⚠️ 502 ≠ 检索崩了**（那是 500）—— **检索成功了，是网关返回得比 proxy 等待得慢**。
-
-**根因**：proxy 转发到 gateway 时**硬编码 `timeout=120`**，但 KB 检索后注入的 system prompt
-约 **12k–20k 字符**，gateway 实测需 **30–140s** 才返回（长手册类查询更慢）。
-
-**实测证据**（同一问题连打 4 次）：**2/4 失败**（2 次精确卡在 120.1s），
-成功的 2 次是 44s / 30s —— **随机超时，不是必然失败**，极易被误判成「偶发网络问题」。
-
-**修复**（proxy repo commit `a331618`，已 push + 已部署）：
-
-```python
-# 可配置，默认 300s
-HERMES_TIMEOUT = int(os.getenv("HERMES_TIMEOUT", "300"))
-...
-resp = requests.post(..., timeout=HERMES_TIMEOUT, stream=True)
-```
-
-**修复后实测**：**4/4 成功**（30.0s / 27.9s / 83.7s / 91.2s）；
-长手册 / 示教器手册 / 控制器典型查询**全部 HTTP 200**。
-
-> 💡 **判读要点**：看到 502 + `read timeout=120`，**先量网关真实耗时**再决定要不要查检索：
-> 直打 8642（绕过 proxy），小 prompt 1.4s / 12k 字符 64s / 35k 字符 135–161s。
-> **真实耗时 > proxy 的 timeout 就必然 502，与检索无关。**
+> ⭐ **本节是历史状态**：proxy 的 `HERMES_TIMEOUT` 早已可配置（现 **1800s**，见陷阱 17）。
+> **核心判据不变**：502 + `read timeout=N` ⇒ **检索成功了**（那是 500 才是检索崩），
+> 是网关比 proxy 等待得慢。**先量网关真实耗时**再决定查不查检索 ——
+> 真实耗时 > proxy 的 timeout 就必然 502，与检索无关。
+> ⚠️ 客户端 `-m` 必须**大于** proxy 的 timeout，否则拿到的是客户端 000 而不是 502。
+> 💡 **为什么表层检查发现不了**：`/health` 绿灯、检索链路 PASS、引用链接 200 —— 全部与本缺陷无关。
+> **只有真正打一次完整请求（proxy → gateway）才会暴露** ⇒ cron 的验证闭环必须含 e2e 探针。
 >
-> ⚠️ 客户端 `-m` 必须**大于** proxy 的 timeout（现 300）→ 用 **`-m 360`**，
-> 否则拿到的是客户端 000 而不是 502。
-
-> ⚠️ **为什么表层检查发现不了**：`/health` 绿灯、检索链路 PASS、引用链接 200
-> —— **全部与这个缺陷无关**。**只有真正打一次完整请求（proxy → gateway）才会暴露。**
-> cron 的验证闭环必须包含**至少一次真实端到端请求**。
-
 > 📌 完整版见 `references/shared-proxy-service-pitfalls.md` §陷阱 10。
 
 ### ⚠️ proxy 的 300s timeout 仍短于 gateway 的 900s → **偶发** 502（2026-11-03 实测）
 
-> ⭐ **2026-11-05 已闭环（配置层）**：unit 加 `Environment="HERMES_TIMEOUT=1800"`，
-> 2026-11-05 11:02:57 重启后运行进程 environ 实测 `HERMES_TIMEOUT=1800` **已生效**。
-> ⇒ **本节描述的是 300s 时代的历史状态**。
-> ⚠️ **归因法的判据要跟着 timeout 变**：以后看到 502，先看 elapsed 是否等于
-> **当前**的 `HERMES_TIMEOUT`（现 **1800s**），**别再默认是 300s**。
-> 若仍出 502，优先怀疑 provider 侧限流/挂住（gateway 侧没有对应的 start-time 戳）。
-> ⚠️ 1800s 只是「兜底对齐」不是「保证不超时」—— provider 的 900s 会被
-> `api_max_retries`（默认 3）乘成 2700s+，且 `gateway_timeout=1800` 是 inactivity 看门狗。
-
-**这是下面那条「120s 太短」缺陷的续集 —— 把 120 改成 300 只是把必然故障变成了偶发故障。**
-
-**症状**：e2e 探针 **11/12**，1 次 HTTP 502，耗时**恰好 300.1s**，
-body `Read timed out. (read timeout=300)`；**姊妹 KB 的独立探针同时命中同样的 502**。
-同期 `/health` 绿灯、检索 PASS、引用链接 12/12 200、index 逐字节未变 →
-**只有 e2e 探针能抓到**（再次印证「表层检查全绿 ≠ 用户拿到好结果」）。
-
-**根因：proxy 比 gateway 先放弃。**
-
-| 层 | timeout | 位置 | 性质 |
-|---|---|---|---|
-| proxy → gateway | **300s** | `hermes-skill-proxy.py` 的 `HERMES_TIMEOUT` | **墙钟** |
-| gateway → LLM provider（单次） | **900s** | `agent/anthropic_adapter.py` 的 `_read_timeout` | 单次 HTTP 读超时 |
-| gateway → provider（**×重试 3 次**） | 最坏 **2700s+** | `run_agent.py` 的 `api_max_retries` | 每次重试各算一份 900s |
-| gateway 整轮 | **1800s** | `config.yaml` 的 `agent.gateway_timeout` | ⚠️ **「无活动」看门狗，不是墙钟** |
-| gateway HTTP 层 | **无** | `gateway/platforms/api_server.py` 的 `_handle_chat_completions` | 无 `wait_for` 封顶 |
-
-> ⚠️ **2026-11-04 更正**：`gateway_timeout=1800` 是** inactivity（无活动）看门狗**，
-> 不是墙钟上限 —— 合法长请求跑 3000s+ 完全正常（gateway 源码注释明说
-> "the agent can run for hours if it's actively calling tools / receiving stream tokens"）。
-> 且 **api_server 路径没有 HTTP 层超时** → **真正先放弃的永远是 proxy**。
-> ⇒ 「proxy 设 1800s 就对齐了」这个推理**是错的**：上游最坏是 900×3=2700s。
-> 完整分层解剖 + 注入体积实测见 `references/proxy-timeout-layer-anatomy.md`。
-
-**决定性证据**：请求 11:08:13 到达 → proxy 11:13:13 返回 502（**恰好 300.0s**）；
-**同一个请求在 gateway 侧 11:29:23 才完成（1270s，HTTP 200）**，晚了 970s。
-→ **请求没丢，是 proxy 提前放弃。**
-
-**⚠️ 判读要点**：
-1. 看到 502 先看 **elapsed 是否精确等于 proxy 的 timeout**（300.0s / 120.1s）→ 是则确定是 timeout 类
-2. 再查 gateway 侧那个 **start-time 戳最终有没有出现**：
-   ```bash
-   grep -aF "11:08:13 +0800" ~/.hermes/logs/agent.log | tail -2
-   ```
-   **有**（可能晚很多）→ gateway 最终完成了 → **proxy 放弃太早** → 调大 proxy timeout
-   **没有** → gateway 侧真挂住 → 查上游限流 / 并发 / provider 状态
-3. 直打 8642（绕过 proxy）量真实耗时 —— 本轮实测 98.0s / 46.1s 均 200 → gateway 链路本身可用
-
-**✅ 一键归因**：
-```bash
-/usr/bin/python3 ~/.hermes/skills/productivity/inexbot-knowledge-base/scripts/diagnose_502_timeout.py
-```
-
-> 💡 **通则**：**改 proxy timeout 时不要只看 proxy 自己的数** —— 必须 **≥ 链路上游**
-> （provider 900s / gateway 1800s），否则长请求必然被 proxy 截胡。
-
-> 📌 完整版见 `references/shared-proxy-service-pitfalls.md` §陷阱 17。
+> ⭐ **本节是历史状态**：`HERMES_TIMEOUT` 已在 2026-11-05 提到 **1800s**（unit + 进程 environ 双重确认生效）。
+> ⇒ **归因法的判据要跟着 timeout 变**：看到 502，先看 elapsed 是否等于**当前**的
+> `HERMES_TIMEOUT`（现 1800s），**别再默认是 300s**；仍出 502 则优先怀疑 provider 侧限流/挂住。
+> ⚠️ 1800s 只是「兜底对齐」不是「保证不超时」—— provider 的 900s 会被 `api_max_retries`
+> （默认 3）乘成 2700s+，且 `gateway_timeout=1800` 是** inactivity 看门狗、不是墙钟**。
+>
+> **根因**：proxy 比 gateway 先放弃（请求没丢，只是 proxy 不再关心）。
+> **判读三步**：① elapsed 是否精确等于 proxy 的 timeout → 是则 timeout 类；
+> ② gateway 侧那个 start-time 戳最终有没有出现（有=proxy 放弃太早 / 无=gateway 真挂住）；
+> ③ 直打 8642 绕过 proxy 量真实耗时。
+> **通则**：改 proxy timeout 必须 **≥ 链路上游**（provider 900s / gateway 1800s），否则长请求必然被截胡。
+>
+> 📌 完整分层解剖见 `references/proxy-timeout-layer-anatomy.md`；
+> 完整版见 `references/shared-proxy-service-pitfalls.md` §陷阱 17。
 
 ### ⚠️ 改 systemd unit 的 `Environment=` → 必须用「锚点插入 + 密钥 sha256 校验」（2026-11-04 实测）
 
