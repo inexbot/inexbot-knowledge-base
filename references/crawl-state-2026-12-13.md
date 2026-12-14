@@ -134,7 +134,7 @@ SKILL.md  第 857–877 行  ≡  第 895–915 行     （逐字节相同）
 | proxy 环境变量 | 5 个全部到位，unit 逐项一致 | ✅ |
 | journal | 500 / 502 / Traceback / RemoteDisconnected 各 **0** | ✅ |
 | `verify_kb.py` | **本库 `[inexbot]` 0 失败** | 4 项全属 `[inexbot-open]`（姊妹死缓存，历史遗留） |
-| e2e 探针 | **4 / 4 HTTP 200**（45.9 / 52.3 / 93.4 / 62.7s） | ✅ 无 502 |
+| e2e 探针 | **5 / 5 HTTP 200**（45.9 / 52.3 / 93.4 / 66.5 / 54.5s） | ✅ 无 502（末条为长手册查询） |
 
 **上游「URL 形态」仍是 DUAL** ⇒ **不动代码**（形态收紧才需要按 KB 分派修复；
 形态放宽时**绝不删 `url_suffix` 兼容层**，§陷阱 43）。
@@ -170,10 +170,16 @@ SKILL.md  第 857–877 行  ≡  第 895–915 行     （逐字节相同）
 
 ## 七、留给下一轮
 
-1. **SKILL.md 余量只剩 3,726 字符**（< 5,000 阈值）⇒ 下轮**开工前**先压正文复述
+1. **SKILL.md 余量只剩 3,167 字符**（< 5,000 阈值）⇒ 下轮**开工前**先压正文复述
    （`>1500` 字符的行已归零 ⇒ 只能压正文，§0.15 压缩优先级 ③）。
-2. **`scripts/check_duplicate_blocks.py` 需要同步到姊妹库** `inexbot-open`
-   （姊妹库 `references/shared-proxy-service-pitfalls.md` **没有**这个守卫，
-   而姊妹 12-12 那轮可能也有同样的重复块 ⇒ **建议姊妹库也跑一次**）。
+2. ⭐ **姊妹库 `inexbot-open-knowledge-base` 的 SKILL.md 有同类重复块** ——
+   本轮实测：其 `SKILL.md` 第 **759–1104 行 ≡ 1292–1637 行**（约 350 行重复）
+   ⇒ **姊妹库下轮应补修**，并同步 `scripts/check_duplicate_blocks.py`。
+   ⚠️ 姊妹库已有 `scripts/check_heading_dups.py`（查**标题**在「工作树 vs HEAD」重复，
+   依赖 git）—— **它查不出本例**（本例是**内容块**重复、且标题各不相同）
+   ⇒ **两个守卫互补，都要跑**。
 3. 姊妹库 4 项 `verify_kb.py` 失败（md/raw 计数、零长度 snippet、含图 md 反查）
    仍是**死缓存**类遗留 —— 姊妹库 cron 侧处理，**不是本库回归**。
+4. **`references/shared-proxy-service-pitfalls.md` 已补 §陷阱 61**（重复块守卫的
+   跨 KB 权威记录，含两个库的判读表）⇒ 姊妹库侧需按「姊妹独有行 = 0 ⇒ 可 cp 覆盖」
+   判据同步（§陷阱 45）。
