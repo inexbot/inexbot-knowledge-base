@@ -34,7 +34,7 @@
 | `verify_kb.py` | **本库 `[inexbot]` 0 失败**（4 项全属 `[inexbot-open]` 死缓存） |
 | 共享 pitfalls 结构 | 两库各 `sections=60 sub-headings=150 lines=3538` ⇒ **完好** |
 | 共享文件同步 | 两库 `shared-proxy-service-pitfalls.md` 集合差集 **0 / 0** ⇒ 已同步 |
-| e2e 探针 | 见 §四（本轮 12/12） |
+| e2e 探针 | **12 / 12 HTTP 200**（最长 562.2s，无 502） |
 
 ## 三、⭐ 本轮实际动作
 
@@ -98,7 +98,17 @@ frontmatter／三个标题仍在／关键短语仍在（`check_e2e_request.py`·
 
 ## 四、e2e 探针（唯一能抓到 timeout 类故障的检查）
 
-本轮 **12 / 12 HTTP 200**，0 个 502 —— 详见报告正文。
+**12 / 12 HTTP 200，0 个 502**（姊妹库同刻 **12 / 12**）。
+
+| 查询 | 4 次耗时（秒） |
+|---|---|
+| C1102 控制器 通讯接口 有哪些 | 60.9 / 72.5 / 76.9 / 98.8 |
+| 冲压工艺 手册 参数设置 | 57.5 / **280.8** / 63.7 / 152.5 |
+| 示教器 操作手册 功能说明 | **562.2** / 193.8 / 120.6 / 86.6 |
+
+⇒ **无 502、无 RemoteDisconnected**（全程未 restart proxy，姊妹探针未被打断）。
+⚠️ 长查询耗时明显拉长（最长 **562.2s**）⇒ **两侧探针并发压 gateway** 是主因
+⇒ **排障时尽量错开两个 KB 的探针时段**。
 
 ## 五、⭐ 本轮给姊妹库的新发现（只读检查，未改动姊妹库）
 
@@ -151,12 +161,14 @@ frontmatter／三个标题仍在／关键短语仍在（`check_e2e_request.py`·
 | 项 | 值 |
 |---|---|
 | 补泄漏 commit | `d8bd2ed`（3 文件，61 insertions / 25 deletions） |
-| 本轮 commit | `PENDING`（见 `git log -1`） |
+| 本轮 commit | 见 `git log -1`（含本文件与 SKILL.md 压缩；commit hash 在**提交后**由 `git log -1` 读取，**不写进文件** —— §0.11「push 后只做只读操作」） |
 | push | SSH 通道（`:22` 3/3 OK；`:443` 亦 3/3 OK 但按 §陷阱 30 优先 SSH） |
 | 远端复核（§0.9） | `merge-base --is-ancestor` = YES，HEAD == REMOTE |
 | 工作树 | commit 前为空（`git status --short` + `git ls-files --others` 均空） |
 
 > ⚠️ **§0.11 纪律**：`git push` 之后只做只读操作。任何新的写操作要么挪到 push 之前，
 > 要么再走一轮 `add → commit → push`。
-> ⚠️ **§0.12 纪律**：本文件里的 commit hash 写成 `PENDING` —— **凡是要写进仓库文件的字段，
-> 必须在 push 前就定稿**（否则就是「push 之后又改了一次」⇒ 再走一轮 commit+push）。
+> ⚠️ **§0.12 纪律**：**凡是要写进仓库文件的字段，必须在 push 前就定稿** ——
+> 否则就是「push 之后又改了一次」⇒ 只能再走一轮 `add → commit → push`。
+> ⇒ 本文件的「本轮 commit」一栏**刻意不写 hash**，改为指向 `git log -1`：
+> **hash 是提交之后才存在的量，写进文件就必然产生「push 后又改一次」**。
