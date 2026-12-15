@@ -55,17 +55,37 @@ Different prose for the second trap, also long enough to be substantive here.
 | A | B |
 """
 
+QUOTED_FENCE = """# Title
+
+## Section A
+Some prose that is long enough to be considered substantive content here.
+> ```bash
+> /usr/bin/python3 scripts/check_reload_timer.py
+> ```
+More prose after the quoted fence that is long enough to count as content.
+
+## Section B
+Different prose for the second section, also long enough to be substantive.
+> ```bash
+> /usr/bin/python3 scripts/check_reload_timer.py
+> ```
+More prose after the quoted fence that is long enough to count as content.
+"""
+
 with tempfile.TemporaryDirectory() as d:
     p1 = Path(d) / "intact.md"
     p2 = Path(d) / "damaged.md"
     p3 = Path(d) / "boilerplate.md"
+    p4 = Path(d) / "quoted_fence.md"
     p1.write_text(INTACT, encoding="utf-8")
     p2.write_text(DAMAGED, encoding="utf-8")
     p3.write_text(BOILERPLATE, encoding="utf-8")
+    p4.write_text(QUOTED_FENCE, encoding="utf-8")
 
     r1 = subprocess.run([sys.executable, SCAN, str(p1)], capture_output=True, text=True)
     r2 = subprocess.run([sys.executable, SCAN, str(p2)], capture_output=True, text=True)
     r3 = subprocess.run([sys.executable, SCAN, str(p3)], capture_output=True, text=True)
+    r4 = subprocess.run([sys.executable, SCAN, str(p4)], capture_output=True, text=True)
 
     print("--- case1 (intact, expect exit 0) ---")
     print(r1.stdout.strip())
@@ -76,6 +96,9 @@ with tempfile.TemporaryDirectory() as d:
     print("--- case3 (repeated boilerplate heading, expect exit 0) ---")
     print(r3.stdout.strip())
     print("exit:", r3.returncode)
+    print("--- case4 (repeated command inside a QUOTED fence, expect exit 0) ---")
+    print(r4.stdout.strip())
+    print("exit:", r4.returncode)
 
     ok = True
     if r1.returncode != 0:
@@ -86,6 +109,8 @@ with tempfile.TemporaryDirectory() as d:
         print("FAIL: damaged sample not reported"); ok = False
     if r3.returncode != 0:
         print("FAIL: boilerplate-heading sample should exit 0 (false positive)"); ok = False
+    if r4.returncode != 0:
+        print("FAIL: quoted-fence sample should exit 0 (false positive)"); ok = False
 
     print("REGRESSION_OK" if ok else "REGRESSION_FAIL")
     sys.exit(0 if ok else 1)

@@ -1,8 +1,8 @@
 ---
 name: inexbot-knowledge-base
 description: "纳博特科技知识库 RAG：每天定时爬取 doc.inexbot.com，由 hermes-skill-proxy 在请求时进行内存检索并注入 system prompt。"
-version: 2.69.0
-last_verified: 2026-12-14
+version: 2.70.0
+last_verified: 2026-12-15
 author: Hermes Agent
 license: MIT
 metadata:
@@ -909,6 +909,28 @@ md slug 解析失败 / sitemap `&amp;` 未转义**这四类故障**完全无感*
 > 💡 **压缩后必跑**（本轮全绿）：四问校验（`--baseline-snapshots` 传当前快照数）
 > ＋ 第五问（快照索引覆盖）＋ 重复块守卫（§0.24）。
 >
+> ⚠️ **第 0.26 步（2026-12-15 实测）：守卫脚本也会「假红」——
+> 重复块守卫漏认「引用块里的围栏」⇒ 把正常复用的命令误报成重复块**
+>
+> 本轮复核姊妹库的重复块待办时，守卫报出「1 处重复块（3 行）」，
+> 而那 3 行是 **引用块（blockquote）里的围栏代码**：
+> `> ```bash` / `> /usr/bin/python3 $SK/scripts/check_reload_timer.py` / `> ``` `。
+>
+> - **根因**：`fenced_mask()` 只认**顶格**的 ` ``` `；
+>   引用块里的围栏标记带 `>` 前缀 ⇒ **围栏从未被识别** ⇒
+>   围栏里的内容被当成普通正文 ⇒ **同一命令在两处复用就报「重复块」**。
+> - **实测确认**：用合成样本（两节各有同一个 `> ```bash` 块）跑旧版 ⇒ **报 1 处重复块**。
+> - **修法**：判围栏前先 `re.sub(r"^>+ ?", "", s)` **剥掉引用前缀**。
+> - **回归**：新增**第 4 个样本**（quoted fence）⇒ 期望 **exit 0**；
+>   连同原三样本一起跑 ⇒ **REGRESSION_OK**。
+>
+> ⭐ **通则（比本条更通用）**：**守卫脚本自己也会有假红**。
+> 「用守卫查别人」的时候，**守卫的判据也是未验证代码**（§0.17 同源）——
+> ⇒ **任何守卫报出的「故障」，在据此动手改文件之前，先用合成样本复现一次**。
+> ⭐ **假红比假绿更危险**：假绿会漏掉真损坏，假红会**让人去「修」一个没坏的东西**
+> —— 本轮若照着它去「修」姊妹库的 SKILL.md，就会**在完好的文件上制造真损坏**。
+> 📌 完整案例见 `references/crawl-state-2026-12-15.md` §三之四。
+>
 > ⚠️ **第 2 步若报 `orphan md > 0`**（md/raw 文件数 > index 条目数，但 index 条目数没变）
 > = **上游把页面搬了目录**（改了 URL 路径），不是内容变更。
 > `crawler.py` 增量爬虫**不会**清理旧 slug → 必须补跑 `refresh_drift.py`（唯一会清孤儿的脚本），
@@ -1075,7 +1097,7 @@ md slug 解析失败 / sitemap `&amp;` 未转义**这四类故障**完全无感*
 | **`references/skill-md-integrity-and-probe-reading.md`** | ⭐ **改 SKILL.md 之后怎么确认没改坏 + 探针输出里的「假 FAIL」怎么读**（2026-12-02 新增）：**SKILL.md 四问校验**（frontmatter 完整 / 表格行 0 处畸形 / reference 快照文件一个没删 / 被引用的 reference 都存在 —— **姊妹 KB 的交叉引用不算缺失**）+ **压缩历史快照行的推荐手法与体积基线**（90,336 → 87,079）+ ⚠️ **「存在性检查报一批缺失」先怀疑自己脚本的路径拼接**（§陷阱 26/40 家族：拼成 `references/references/x.md`）+ **⭐ 探针「假 FAIL」判读表** —— `check_url_forms.py` 会把**目录页**用 `.html` 打的 404 打印成 `FAIL html 404`（实测 5 条，**不是故障**：目录页要 `/index.html`）⇒ **看末尾 VERDICT 行 + 用 `check_citation_links.py`（75/75 全 200）交叉验证**，别把探针明细 FAIL 直接当故障抄进报告 |
 | **`references/cron-round-closing-discipline.md`** | ⭐ **cron 轮次「收尾纪律」（2026-12-10 新增）**：**三件每轮都可能出错、且出错时不报错**的动作 —— ① **`--baseline-snapshots` 是绝对计数** ⇒ 新增快照必然让四问校验的校验 3 **假红灯**（「多了」与「少了」措辞不区分）⇒ **先 `ls crawl-state-*.md \| wc -l` 取基线再校验**，并配合第 5 问（快照索引覆盖）② **同步共享文件时只 `git add <单个路径>`**，绝不用 `git add -A` —— 姊妹可能有在制品，`-A` 会把她的半成品卷进我的 commit；她的脏 ≠ 我的泄漏（判据要带 repo 归属）③ **统计失败次数前先 `wc -l` 验输入行数 > 0**（恒绿守卫 vs 恒红，陷阱 57）＋ **「姊妹在我之后又提交了」不影响我的 push 判定**（`--is-ancestor` 判「我的 commit 在不在远端历史」，不是「远端 HEAD 是不是我的」） |
 | **`references/batch-rewrite-safety.md`** | ⭐ **批量改写脚本的安全性（2026-12-08 新增，2026-12-12 扩充）**：压缩 / 合并 / 重写表格行时的**硬规则** —— ① 每个替换目标必须断言「**恰好**匹配一行」（多匹配 = bug，不是 warning）② **删除必须排在替换之前**（新行可能与待删行同前缀 ⇒ 匹配歧义）③ **按行号区间替换必须降序应用**（行号位移破坏定位）④ 写盘前断言「没丢东西 + 没弄坏」（4 类**内容**断言）⭐ **+ 第 5 类「可写」断言（2026-12-12）**：`out.encode("utf-8")` 自证 + **原子写入**（`.tmp` → `os.replace()`）⇒ 否则一次编码失败能**把 SKILL.md 写成 0 字节**（§陷阱 60）＋ **动手前先 `cp` 备份**（恢复靠备份/git，不靠重跑脚本）＋ 断言 ① **必须允许姊妹库交叉引用**（否则恒红）。⭐ **断言是「防自己」的** —— 2026-12-08 首次运行即 abort，抓到的是**脚本自己的顺序 bug**；2026-12-12 同轮又抓到**自己的两处断言 bug**（姊妹交叉引用误判 + 字面量写错）—— **abort 发生在写盘前 ⇒ 文件未被写坏**。附**压缩手法优先级**（压单行超长索引行 3,027 字符 = 95% 收益 vs 合并 4 行仅 205；2026-12-12 实测 `>1500` 行已归零 ⇒ 转向「压正文复述」）+ **体积基线表** + `templates/safe_batch_rewrite.py` 可复用模板 |
-| **`references/crawl-state-2026-10-31.md`** … **`references/crawl-state-2026-12-14.md`** | ⭐ **快照总索引（45 轮）** —— **最新基线（12-14）：上游零变化 → 565 持平**（连续 **12** 次；sitemap zh **565 == 本地 565**，总 `<loc>` 1112）／ index **1,780,038 bytes**（sha12 `9f0161f1a09b`，逐字节未变）／ 漂移 **IDENTICAL**（SAME 25/25）／ 引用链接 **75/75 全 200**（含 15 目录页）／ 反查 **94/94**、真静默降级 0 ／ token 级 0 不一致／ **内存 565 == 磁盘 565**（**无需重启**）／ journal **0×500/502/Traceback**／ 上游「URL 形态」仍是 **DUAL** ⇒ **不改代码**（保留 `url_suffix`，§陷阱 43）／ `verify_kb.py` **本库 0 失败**（4 项全属 `[inexbot-open]` 死缓存）／ ⭐ **§0.24（12-13 实测）**：**「重复块」是改写脚本的第 5 类损坏** —— 四问/五问校验**全查不出**（重复 ≠ 缺失）⇒ 守卫 `scripts/check_duplicate_blocks.py`（判据 = 最大公共连续行段 ≥ 3 行，**固定宽度滑窗会假绿**）+ 三样本回归测试／ ⭐ **陷阱 57**：`journalctl --since` 解析失败 ⇒ `grep -c` 恒 0 = **假绿灯**／ ⭐ **陷阱 60（2026-12-12 实测）**：**带 `error:` ≠ 成果作废** —— 应改为「需独立复核」，复核后若 §0.9 直查远端显示 HEAD == REMOTE 且工作树干净 ⇒ 上一轮成果成立，**不必重做**（见 12-12 快照 §三 ①）／ ⭐ **§0.25（12-14 实测）**：**「正文复述 reference」是压缩的第三优先级** —— `>1500` 字符的单行归零后，把「正文复述了 reference 文件」的小节压成「决策要点 + 权威指针」，3 个小节省 **3,342 字符**（97,106 → 93,764，余量回到 6,236）；**压缩前必须逐个核实 reference 里确实有被删掉的内容**（否则就是在删知识）／ ⭐ **断言又抓到「我自己」的 bug**（§0.22）：补空行时用了**子串**断言 `count("§陷阱 17。") == 1`，实际该串在文件里出现 **2 次**（其中 1 处是本来就有的合法引用）⇒ assert 在**写盘前**炸掉、文件未被写坏 ⇒ **改用整行相等匹配**。／ ⭐ **12-13 那轮的泄漏复核结论**：`Last run` 带 `error:` **不等于**成果作废 —— 本轮独立复核（工作树 3 文件 `M` + mtime 全晚于 commit）= **真泄漏** ⇒ 补做（§陷阱 60）／ **历史要点**（详见各快照文件）：11-19 改「URL 形态」→ 引用链接全 404（§陷阱 39）／ proxy timeout 300s→1800s（§陷阱 17/22）／ 12-01 SKILL.md 顶破 100k 上限（§陷阱 53）／ 12-03 上游 562→565 + 7 页搬家 ⇒ 清孤儿 + **proxy 显式重启**（§陷阱 54）／ ⭐ **「日志文件当进度计数器」技法**（`grep -c "HTTP"` 代替 `process(wait)`）—— 详见各文件 |
+| **`references/crawl-state-2026-10-31.md`** … **`references/crawl-state-2026-12-15.md`** | ⭐ **快照总索引（46 轮）** —— **最新基线（12-15）：上游零变化 → 565 持平**（连续 **13** 次；sitemap zh **565 == 本地 565**，总 `<loc>` 1112）／ index **1,780,038 bytes**（sha12 `9f0161f1a09b`，逐字节未变）／ 漂移 **IDENTICAL**（SAME 25/25）／ 引用链接 **75/75 全 200**（含 15 目录页）／ 反查 **94/94**、真静默降级 0 ／ token 级 0 不一致／ **内存 565 == 磁盘 565**（**无需重启**）／ journal **0×500/502/Traceback**／ 上游「URL 形态」仍是 **DUAL** ⇒ **不改代码**（保留 `url_suffix`，§陷阱 43）／ `verify_kb.py` **本库 0 失败**（4 项全属 `[inexbot-open]` 死缓存）／ ⭐ **§0.26（12-15 实测）**：**守卫脚本自己也会假红** —— 重复块守卫的 `fenced_mask()` **漏认引用块里的围栏**（`> ```bash`）⇒ 把「同一命令在两处复用」误报成重复块 ⇒ **假红比假绿更危险**（会让人去「修」一个没坏的东西）⇒ 修法 = 判围栏前先剥 `>` 前缀 + 新增**第 4 个回归样本**（quoted fence，期望 exit 0）⇒ 四样本 REGRESSION_OK；**通则：守卫报出的「故障」动手前先用合成样本复现一次** ／ ⭐ **「`Last run: ok` 也照样泄漏」（§0.19 再复现）**：12-14 那轮**完全成功**，本轮开局仍查出 **2 文件 `M` 未入库**（mtime 全晚于 commit）⇒ **唯一完整判据仍是「工作树 + 未跟踪」两者皆空** ／ ⭐ **§0.24（12-13 实测）**：**「重复块」是改写脚本的第 5 类损坏** —— 四问/五问校验**全查不出**（重复 ≠ 缺失）⇒ 守卫 `scripts/check_duplicate_blocks.py`（判据 = 最大公共连续行段 ≥ 3 行，**固定宽度滑窗会假绿**）+ 四样本回归测试 ／ ⭐ **陷阱 57**：`journalctl --since` 解析失败 ⇒ `grep -c` 恒 0 = **假绿灯** ／ ⭐ **陷阱 60（2026-12-12 实测）**：**带 `error:` ≠ 成果作废** —— 应改为「需独立复核」，复核后若 §0.9 直查远端显示 HEAD == REMOTE 且工作树干净 ⇒ 上一轮成果成立，**不必重做**（见 12-12 快照 §三 ①）／ ⭐ **§0.25（12-14 实测）**：**「正文复述 reference」是压缩的第三优先级** —— `>1500` 字符的单行归零后，把「正文复述了 reference 文件」的小节压成「决策要点 + 权威指针」；**压缩前必须逐个核实 reference 里确实有被删掉的内容**（否则就是在删知识）；**断言要断言「整行」而不是「子串」**（子串会出现「合法的第二处引用」⇒ 恒红）／ ⭐ **「日志文件当进度计数器」技法**（`grep -c "HTTP"` 代替 `process(wait)`）—— 详见各快照文件 |
 | **`references/proxy-timeout-layer-anatomy.md`** | ⭐ **proxy → gateway → LLM 全链路超时解剖**（2026-11-04）：各层 timeout 一览 + **`gateway_timeout` 是 inactivity 不是墙钟** + 重试把 900s 乘成 2700s + api_server 无 HTTP 层超时 / **注入体积实测 11k–21k 字符**（LLM 延迟根因）/ **nginx :80 不是 proxy 消费者**（别误判）/ **改 unit 的安全做法**（锚点插入 + sha256 校验密钥）/ 「一轮全绿 ≠ 已修复」的判读 |
 | `references/proxy-runtime-freshness.md` | proxy 内存索引新鲜度（含**正确的 token 级比对方法**）、重启判据、stdout 块缓冲陷阱、重载链断链、进程内检索链路测试 |
 | `references/upstream-url-migration.md` | 上游改 URL 路径的完整诊断流程（sitemap 查新路径 → 404/200 确认 → diff 判搬家 → refresh_drift 清孤儿 → 重启 proxy） |
@@ -1215,67 +1237,30 @@ doc.inexbot.com 上很多「常见问题/伺服报错」系列的页面就是 1�
 
 ### ⚠️ `git push` 到 GitHub 会间歇性超时 —— 需要重试（2026-10-26 现场）
 
-**症状**：提交成功但 push 失败，`Failed to connect to github.com port 443 after 129908 ms: Connection timed out`。
-同一台机器上 `curl https://github.com` 报 `Error in the HTTP2 framing layer`，而
-`curl https://api.github.com` 和 `curl https://doc.inexbot.com` 都正常 —— **是 github.com 的
-git 端点不稳定，不是网络断了，也不是 token 失效**。
+**判据**：push 报**连接超时**（`Failed to connect to github.com port 443 after ~130s`）≠ **鉴权失败**（`403` / `Authentication failed`）⇒ **前者重试即可，后者要换 token**。
+**首选对策**：**先跑 `scripts/check_git_channel.py` 探测通道** —— `:22` 通就走 SSH push（`git push git@github.com:inexbot/inexbot-knowledge-base.git main:main`），**别在 HTTPS 端点上连等 130s 超时**。
 
-**判据**：push 报连接超时 ≠ 鉴权失败。鉴权失败是 `403` / `Authentication failed`，
-连接超时是 `Failed to connect`。**前者要换 token，后者只需重试。**
-
-**对策**：直接重试，通常第 2–3 次就成功（2026-10-26 实测第 3 次成功）：
-
-```bash
-for i in 1 2 3 4; do
-  git -c http.version=HTTP/1.1 push origin main && break
-  sleep 5
-done
-```
-
-> ⚠️ 每次失败要等约 130 秒超时，**别在同一条命令里用 `&&` 串联 push 和后续校验** ——
-> 一次失败会拖满 2 分钟。push 与校验要分成独立命令。
-
-> ⚠️ **别把「non-fast-forward」当成网络问题重试**（2026-11-02 实测踩坑）：
-> `git commit --amend` 之后 push 会被拒，错误尾部是 `non-fast-forward` 而**不是**超时 ——
-> 再重试 100 次也不会成功。**修法是 `git reset --hard` 回已推送的 commit
-> + 把增量做成新 commit**（fast-forward），**不要用 `git rebase`**（会冲突）。
-> 完整版见 `references/shared-proxy-service-pitfalls.md` §陷阱 15。
+> ⚠️ **别把「non-fast-forward」当成网络问题重试**：`git commit --amend` 之后 push 会被拒 ⇒ **修法** = `git reset --hard` 回已推送的 commit + 把增量做成新 commit（fast-forward），**不要用 `git rebase`**（会冲突）。
+> 📌 完整版见 `references/shared-proxy-service-pitfalls.md` §陷阱 15 / §陷阱 30；通道失效的完整判读见 `references/git-push-channel-failures.md`。
 
 ### ⚠️ `~/.git-credentials` 里只有 username（token 当用户名用）→ push 要密码
 
-2026-10-26 现场：`~/.git-credentials` 存的是 `https://<TOKEN>@github.com`（token 放在
-**用户名**位置，密码位为空）。此时 `git push` 会报
-`could not read Password for 'https://<TOKEN>@github.com'`。
+**症状**：`git push` 报 `could not read Password for 'https://<TOKEN>@github.com'`。
 
-**修复**：把 credential 补成 `token:token` 形式，之后 push 直接走 credential store：
-
-```python
-# 注意：token 不要 echo 到日志里
-import re, pathlib
-raw = pathlib.Path.home().joinpath(".git-credentials").read_text().strip()
-m = re.match(r"https://([^:@/]+)(?::([^@]*))?@(.+)$", raw)
-token = m.group(2) or m.group(1)
-pathlib.Path.home().joinpath(".git-credentials").write_text(f"https://{token}:{token}@github.com\n")
-```
+**修法**：把 credential 补成 `token:token` 形式（token 放用户名位与密码位）⇒ 之后 push 直接走 credential store。
+> 📌 完整版见 `references/shared-proxy-service-pitfalls.md` §陷阱 30；脚本原文见 `references/git-push-channel-failures.md`。
 
 ### ⚠️ 两个 KB 的 cron 会并发改同一个 proxy 文件（2026-10-25 现场）
 
-**这是真实的互相覆盖风险，不是理论问题。**
-
-2026-10-25 现场：改 `hermes-skill-proxy.py` 时，姊妹 KB 的 cron 正在
-`git fetch` / `git pull` 同一个 repo。patch 工具返回了：
-
-```
-_warning: hermes-skill-proxy.py was modified by sibling subagent
-          'f2fb7174-...' but this agent never read it
-```
+**这是真实的互相覆盖风险，不是理论问题** —— 两个 KB 的 cron 都定在 11:00，会写进彼此的 skill 目录、还会并发 `git fetch` / `git pull` 同一个 proxy repo。
 
 **对策**：
 1. 动手前 `ps aux | grep -E 'git (pull|push|fetch|merge)|crawler.py'` 看有没有并发作业
 2. **patch 之后、commit 之前**必须 `git diff` 复核，确认对方的改动还在
-   （本次正是靠 `git diff --stat` 发现 sibling 的 `_md_slug_candidates()` 修复没被覆盖）
 3. commit 前再 grep 一次关键函数名，两个 KB 的修复都要在
-4. 姊妹 KB 的 SKILL.md 里有同样的警告，**两边都要遵守**
+4. ⚠️ 看到 `_warning: ... modified by sibling subagent` **不要当错误提示忽略** —— 先 `git diff` 看清对方加了什么，**在对方改动之上增量 patch**，**绝不用全文重写**
+
+> 📌 完整版见 `references/shared-proxy-service-pitfalls.md` §陷阱 13 / §陷阱 31。
 
 ### ⚠️ 工作树里可能有长期未提交的重要改动
 

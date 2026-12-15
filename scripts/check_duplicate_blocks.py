@@ -51,11 +51,20 @@ MIN_RUN = 3
 
 
 def fenced_mask(lines):
-    """Return a list of bools: True = inside a fenced code block."""
+    """Return a list of bools: True = inside a fenced code block.
+
+    NOTE: the fence marker may be prefixed with a blockquote quote ('> ```bash')
+    -- markdown allows quoting a whole fenced block.  Strip the leading '>'
+    quoting before testing for the fence marker, otherwise a quoted fence is
+    never detected and its content is treated as ordinary prose (which makes a
+    repeated command inside it look like a duplicated block -- a false positive
+    found on the sibling KB's SKILL.md on 2026-12-15).
+    """
     inside = False
     mask = []
     for ln in lines:
         s = ln.strip()
+        s = re.sub(r"^>+ ?", "", s)      # strip blockquote prefix
         if s.startswith("```"):
             inside = not inside
             mask.append(True)
