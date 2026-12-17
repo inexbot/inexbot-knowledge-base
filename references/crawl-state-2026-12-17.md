@@ -27,6 +27,8 @@
 | 重载链 | 存活（tid=2339103，上次 10:24:24，下次 15:24:24） | ✅ |
 | proxy 环境变量 | 5 个全部到位，两份 unit 逐项一致 | ✅ |
 | journal | Traceback / RemoteDisconnected / 500 / 502 **各 0** | ✅ |
+| e2e 探针 | **12 / 12 HTTP 200**（50.3–183.9s），`E2E_EXIT=0` | ✅ 无 502 |
+| 姊妹 e2e（同时段） | **4 / 4 HTTP 200**（36.6–108.7s） | ✅ 两侧同时段都正常 ⇒ 非共享链路故障 |
 | `verify_kb.py` | **本库 0 失败**（4 项全属 `[inexbot-open]` 死缓存） | ✅ |
 
 ⇒ **上游零变化 → 565 持平（连续第 15 次）**，index sha12 自 12-12 未变。
@@ -139,8 +141,9 @@ grep '^version:' SKILL.md                   →  2.71.0     ← ② ≠ ③
 |---|---|
 | 通道探测（开局） | `:443` **DEGRADED**（2/3 OK）、`:22` **3/3 OK** ⇒ **走 SSH push**（§陷阱 30） |
 | 补做 12-16 泄漏 | `git add -A` → commit `a0d758c` ⇒ **5 个文件全部入库**（2 个新脚本 + 3 个文档） |
-| push | **SSH 一次成功**（见 §四末） |
-| §0.9 远端复核 | `merge-base --is-ancestor` → **YES**；`HEAD == REMOTE` ✅ |
+| push | **SSH 一次成功**：`755ff50..4d9788e  main -> main` |
+| §0.9 远端复核 | `merge-base --is-ancestor` → **YES**；`HEAD == REMOTE == 4d9788e` ✅ |
+| 陈旧跟踪 ref | `git update-ref refs/remotes/origin/main <remote sha>` 同步 ⇒ `git status -sb` 恢复无 ahead（§陷阱 30） |
 
 ⚠️ **注意顺序**：本轮**先 commit + push（补泄漏）**，再跑爬虫与各项检查 ——
 符合 §0.19「开局三问必须排在最前面」的硬约束。
