@@ -340,6 +340,87 @@ for t in TARGETS:
 > 若文档里**合法地有两行以同一 prefix 开头**，它同样会误报。
 > ⇒ 此时应把 prefix 取得**更长**（长到能唯一标识那一行），而不是放松断言。
 
+### 规则 9：**多行块的提取 —— 断言粒度要与「被保护对象」同粒度**（2026-12-18 实测，规则 1 / 7 的第 3 个变体）
+
+规则 1 讲「每个替换目标必须断言**恰好匹配一行**」，
+规则 7 讲「断言要断言**整行**，不要断言**子串**」。
+**本轮实测到第 3 个变体**：这两条规则都是为**单行**目标写的 ——
+**一旦目标是一个多行块（几十行的 Markdown 小节），规则 1 的判据会「恒定红灯」**。
+
+**现场（2026-12-18）**：压缩 SKILL.md 的 §0.27 小节（约 50 行）。
+第一版脚本照搬规则 1：
+
+```python
+# ❌ 规则 1 的判据用在多行块上
+old_lines = [ln for ln in text.split("\n") if ln == OLD_MULTILINE_BLOCK]
+if len(old_lines) != 1:
+    raise SystemExit("ABORT: expected exactly 1 line matching the 0.27 block, got %d" % len(old_lines))
+```
+
+⇒ `OLD_MULTILINE_BLOCK` 是**几十行的字符串**，而 `lines` 里每行都是**单行** ⇒
+`ln == OLD_MULTILINE_BLOCK` **永远为 False** ⇒ `old_lines` 恒为 `[]` ⇒
+**首次运行即 ABORT（`got 0`）**。
+
+✅ **修法：多行块用「整段子串恰好出现一次」判据**（不是子串计数 —— 见规则 7，
+关键区别是**断言的是「这一整段」，不是「这一段里的某个词」）：
+
+```python
+# ✅ 多行块：整段唯一性
+n_occ = text.count(OLD_MULTILINE_BLOCK)
+if n_occ != 1:
+    raise SystemExit("ABORT: expected exactly 1 occurrence of the 0.27 block, got %d" % n_occ)
+```
+
+⭐ **两者都不是「子串计数」那种误报**：规则 7 的坑是「断言的**子串**在文档里
+**合法地**出现了两次（两次引用同一 reference）」；
+本条断言的是**整段几十行**的文本 —— 文档里**不可能**合法地有两份完全相同的
+50 行小节 ⇒ **不会恒红**。
+
+#### 9b：⭐ **不要手打要替换的旧文本 —— 用「锚点提取」**
+
+上面的 `OLD_MULTILINE_BLOCK` 是**手打**的几十行原文 ⇒ 极可能与文件里的实际内容
+差一个空格 / 一个标点 ⇒ 断言恒红。
+
+✅ **正确做法：按锚点从文件里「提取」旧块，而不是「复述」它**：
+
+```python
+def block(lines, start_anchor, end_anchor, after=0):
+    """Extract a block by its first/last line anchors."""
+    i = next((k for k in range(after, len(lines)) if start_anchor in lines[k]), None)
+    if i is None:
+        raise SystemExit("ABORT: start anchor not found: %r" % start_anchor)
+    j = next((k for k in range(i, len(lines)) if end_anchor in lines[k]), None)
+    if j is None:
+        raise SystemExit("ABORT: end anchor not found: %r" % end_anchor)
+    return i, j
+
+i, j = block(lines, START_ANCHOR, END_ANCHOR)
+old = "\n".join(lines[i:j + 1])       # ← 旧文本从磁盘取，不手打
+assert old.count(START_ANCHOR) == 1 and old.count(END_ANCHOR) == 1
+lines[i:j + 1] = NEW_BLOCK.split("\n")  # ← 只有「新文本」是手写的
+```
+
+⚠️ **锚点判据要用「子串包含」（`s in lines[k]`），不要用「整行相等」（`lines[k] == s`）** ——
+**本轮实测踩到**：锚点字面量是从终端输出里复制的，**可能带尾随空格**
+⇒ 整行相等判据恒不成立 ⇒ 第二次 abort（仍是写盘前 ⇒ 文件未坏）。
+⇒ **锚点越短越稳**（用「段落的特征开头」而不是整行），但要**断言它在块内唯一**。
+
+⚠️ **锚点必须「能唯一定位到目标块」** —— 若同一个锚点串在文件里出现多次
+（例如每个 `###` 小节都有的相同小标题）⇒ `block()` 会取到**第一个**匹配 ⇒
+改错位置 ⇒ **且规则 1/2/3/7 的断言全部通过**（它们只管「写盘前没坏」，
+不管「改的是不是那一块」）。
+⇒ **护栏：提取后打印 `old` 的首行 + 行数，人工/断言核对**：
+
+```python
+print("extracted L%d-L%d (%d chars) head=%r" % (i + 1, j + 1, len(old), old[:70]))
+assert len(old) > 500, "extracted block suspiciously small -- wrong anchors?"
+```
+
+⭐ **通则（本轮的第三个变体，与规则 2b 同源）**：
+**「匹配唯一性」保护「匹配」，「行号位移」破坏「定位」，「锚点歧义」破坏「提取」。**
+三者都需要**各自的护栏**，而**每一类断言都只覆盖它自己那一种失效** ⇒
+**断言清单要按「失效模式」列，而不是按「写盘前 / 写盘后」列。**
+
 ## ⭐ 最容易被误解的一点：**断言是「防自己」的**
 
 本轮 abort 抓到的是**压缩脚本自己的 bug**（顺序写反），
