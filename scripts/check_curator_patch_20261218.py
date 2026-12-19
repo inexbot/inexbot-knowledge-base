@@ -31,8 +31,25 @@ text = SKILL.read_text(encoding="utf-8")
 lines = text.split("\n")
 
 print("=== SKILL.md ===")
-check("version: 2.73.0" in text, "version bumped to 2.73.0")
-check("last_verified: 2026-12-18" in text, "last_verified == 2026-12-18")
+# NOTE (§陷阱 47): do NOT hard-pin version/date here. A date-pinned assertion can
+# never pass again once the next round bumps the version -> permanently-red guard.
+# Use a MONOTONIC check instead (version must be >= the baseline this script
+# verified, and last_verified must be a well-formed ISO date).
+BASE_VERSION = (2, 73, 0)
+
+
+def _ver_tuple(t):
+    m = re.search(r"version:\s*(\d+)\.(\d+)\.(\d+)", t)
+    return tuple(int(x) for x in m.groups()) if m else None
+
+
+_v = _ver_tuple(text)
+_vstr = ".".join(str(x) for x in _v) if _v else "none"
+check(_v is not None and _v >= BASE_VERSION,
+      "version >= " + ".".join(str(x) for x in BASE_VERSION) + " (got " + _vstr + ")")
+_lv = re.search(r"last_verified:\s*(\d{4}-\d{2}-\d{2})", text)
+check(_lv is not None,
+      "last_verified is a well-formed ISO date (got " + (_lv.group(1) if _lv else "none") + ")")
 
 for k in ("name:", "description:", "version:", "last_verified:"):
     check(any(l.startswith(k) for l in lines[:12]), "frontmatter has %s" % k)
