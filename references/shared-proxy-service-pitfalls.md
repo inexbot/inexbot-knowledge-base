@@ -3641,3 +3641,74 @@ if s.startswith("```"):
 **适用范围**：两个 KB 的**全部**守卫脚本
 （`check_duplicate_blocks.py` / `check_heading_dups.py` / `check_shared_pitfalls_structure.py` /
 `check_snapshot_index_coverage.py` / `check_skill_md_integrity.py` 等）。
+
+## 陷阱 63：守卫脚本**不能把「版本号 / 日期」硬钉** —— 否则它**只能过一次**（2026-12-19 实测）
+
+> ⭐ **这是「守卫脚本的判据本身也是未验证代码」（陷阱 62）的**第二种形态** ——
+> 陷阱 62 讲「判据写错」，本条讲「**判据会随时间过期**」。
+
+**现象（2026-12-19 实测，inexbot 库）**：`scripts/check_curator_patch_20261218.py`
+（12-18 那轮新建的「改 SKILL.md 之后的只读复核」守卫）里有两条断言：
+
+```python
+# 错：硬钉了「这一刻的」版本号与日期
+check("version: 2.73.0" in text, "version bumped to 2.73.0")
+check("last_verified: 2026-12-18" in text, "last_verified == 2026-12-18")
+```
+
+⇒ 12-19 那轮**正常地**把版本 bump 到 **2.74.0**、`last_verified` 改成 **2026-12-19**
+⇒ **该守卫当场变红**：
+
+```
+[FAIL] version bumped to 2.73.0
+[FAIL] last_verified == 2026-12-18
+```
+
+⇒ **这不是回归，是守卫过期了。** 而且它**永远不会再绿** ——
+下一轮只要再 bump 版本，它就又红一次 ⇒ **恒红守卫比恒绿更危险**
+（告警疲劳 ⇒ 真故障被淹没，陷阱 47）。
+
+**✅ 修法：把「等值断言」改成「单调断言」** —— 断言**不变量**，不断言**某一天的快照**：
+
+```python
+# 对：单调断言 —— 版本号只增不减，日期只查格式
+BASE_VERSION = (2, 73, 0)
+
+def _ver_tuple(t):
+    m = re.search(r"version:\s*(\d+)\.(\d+)\.(\d+)", t)
+    return tuple(int(x) for x in m.groups()) if m else None
+
+_v = _ver_tuple(text)
+_vstr = ".".join(str(x) for x in _v) if _v else "none"
+check(_v is not None and _v >= BASE_VERSION,
+      "version >= " + ".".join(str(x) for x in BASE_VERSION) + " (got " + _vstr + ")")
+_lv = re.search(r"last_verified:\s*(\d{4}-\d{2}-\d{2})", text)
+check(_lv is not None,
+      "last_verified is a well-formed ISO date (got " + (_lv.group(1) if _lv else "none") + ")")
+```
+
+⇒ 守卫从「**只能过一次**」变成「**可长期复用**」。
+
+⚠️ **写法坑（本轮连踩两次）**：`"version >= %d.%d.%d" % (BASE_VERSION + (_v or ()))`
+会抛 `TypeError: not all arguments converted during string formatting` ——
+**tuple 拼接进 `%` 格式化时要小心**。本轮改用**字符串拼接**（`".".join(...)`）才稳。
+
+⚠️ **「改完守卫必须真跑一次」**（§0.17 同源）：本轮修这个守卫时**脚本自己崩了两次**
+（上面那个 `TypeError`）⇒ **lint 只查语法、查不出 `TypeError`**。
+
+**✅ 双样本验证（§0.17，两个方向都要跑）** —— 修完守卫后**立刻**造样本：
+
+| 样本 | 期望 | 实测 |
+|---|---|---|
+| 完好（真实文件） | exit 0 | exit 0 ✅ |
+| 损坏（版本回退到基线以下） | exit 1 | exit 1（`version >= 2.73.0 (got 2.72.0)`）✅ |
+| 损坏（`last_verified` 格式坏） | exit 1 | exit 1 ✅ |
+| 恢复 | exit 0 | exit 0 ✅ |
+
+⭐ **通则（本条与「批量改写」那类守卫完全不同的一类失效）**：
+> **「用来发现别人坏了」的脚本，本身也会「随时间过期」。**
+> ⇒ 写这类守卫时，**断言要选不变量**（版本单调、格式合法、集合相等），
+> **不要断言「某个具体字符串当前恰好是这样」**。
+> ⇒ 判别口诀：**「这条断言在下一轮还能成立吗？」** 不能 ⇒ 它是定时炸弹。
+
+> 📌 完整案例与可复用模板见 `references/batch-rewrite-safety.md` **规则 10**。
