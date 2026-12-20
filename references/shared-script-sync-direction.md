@@ -194,6 +194,46 @@ mine-only   (new content to push): 15
 
 > 📌 对应的共享陷阱编号：**陷阱 49**（`references/shared-proxy-service-pitfalls.md`）。
 
+## ⚠️ 坑 5：**「差 1 行」恰好说明「不能覆盖」**（2026-12-19 实测）
+
+§陷阱 23 / 45 的判据是「**姊妹独有行 = 0 ⇒ 可 cp 覆盖**」。
+但**「差 1 行」是个容易被忽略的边界**：它看起来「几乎一样」⇒ 很容易顺手 `cp` 覆盖，
+**而那 1 行往往正是「不该被覆盖」的那一行**。
+
+**现场（2026-12-19）**：核对 `references/batch-rewrite-safety.md`（两个 KB 各一份）：
+
+```
+mine chars   : 16602
+sister chars : 16597
+sister-only lines (would be lost by cp): 1
+mine-only   lines (new content to push): 1
+   SISTER-ONLY: > `inexbot-knowledge-base/references/batch-rewrite-safety.md` 内容同步（改一份要同步另一份）。
+   MINE-ONLY  : > `inexbot-open-knowledge-base/references/batch-rewrite-safety.md` 内容同步（改一份要同步另一份）。
+```
+
+⇒ **那唯一的一行差异 = 文件头那句「本文件与姊妹 skill 的 `xxx` 内容同步」里的库名**
+⇒ **每一方都写着自己的库名**（这是**刻意的视角差异**，同坑 4 的「视角措辞差异」）
+⇒ **`cp` 覆盖会把对方的库名改成我的** ⇒ **对方的文件头从此指向错误的库**。
+
+⭐ **判据升级**：
+
+| 姊妹独有行数 | 结论 | 动作 |
+|---|---|---|
+| **0** | 完全相同 | ✅ 可 cp 覆盖 |
+| **1 且那行是「库名指针 / 视角措辞」** | 🔴 **绝不能覆盖** | ❌ 不 cp；确认内容已各自收敛即可 |
+| **> 1** | 可能是真分歧 | 按五步纪律 / 结构比对判定 |
+
+⇒ **补充一条更省事的判据**：**共享文件里凡是出现「本文件与姊妹 skill 的 `<库名>` …」这种
+「指明自己是谁」的行 ⇒ 该文件天然无法 0 差异 ⇒ 永远不要 `cp` 覆盖它**，
+改用「集合差集 + 结构四问」判断内容是否已收敛。
+
+⭐ **本轮的收获**：`shared-proxy-service-pitfalls.md` 两侧**逐字节相同**（0 差异 ⇒ 可覆盖），
+`batch-rewrite-safety.md` 差 1 行（**库名指针** ⇒ 不可覆盖）⇒
+**「两侧都收敛了」这个结论成立，但两个文件的处置方式不同** ——
+**一个用集合差集判，一个用 cp 判 ⇒ 前提条件不同，不要混用**。
+
+📌 本轮现场全记录：`references/crawl-state-2026-12-19.md` §四。
+
 ## 📌 与既有陷阱的关系
 
 | 陷阱 | 管什么 | 本条补什么 |

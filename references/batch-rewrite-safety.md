@@ -421,6 +421,88 @@ assert len(old) > 500, "extracted block suspiciously small -- wrong anchors?"
 三者都需要**各自的护栏**，而**每一类断言都只覆盖它自己那一种失效** ⇒
 **断言清单要按「失效模式」列，而不是按「写盘前 / 写盘后」列。**
 
+### 规则 10：**守卫脚本不能把「版本号 / 日期」硬钉** —— 否则它**只能过一次**（2026-12-19 实测）
+
+规则 1–9 讲的是「**改写文档**」的脚本安全。本条讲的是**「检查文档」的脚本**——
+它有一个**完全不同**的失效模式：**它自己会过期**。
+
+**现场（2026-12-19）**：`scripts/check_curator_patch_20261218.py` 是 12-18 那轮
+新建的守卫（用于「改 SKILL.md 之后的只读复核」），里面有两条断言：
+
+```python
+# ❌ 硬钉：把「这一刻的」版本号与日期写死
+check("version: 2.73.0" in text, "version bumped to 2.73.0")
+check("last_verified: 2026-12-18" in text, "last_verified == 2026-12-18")
+```
+
+⇒ 本轮（12-19）**正常地**把版本 bump 到 **2.74.0**、`last_verified` 改成 **2026-12-19**
+⇒ **该守卫当场变红**：
+
+```
+[FAIL] version bumped to 2.73.0
+[FAIL] last_verified == 2026-12-18
+```
+
+⇒ **这不是回归，是守卫过期了。** 而且它**永远不会再绿** ——
+**下一轮只要再 bump 版本，它就又红一次** ⇒ **恒红守卫比恒绿更危险**
+（告警疲劳 ⇒ 真故障被淹没，§陷阱 47）。
+
+**✅ 修法：把「等值断言」改成「单调断言」** —— 断言**不变量**，不断言**某一天的快照**：
+
+```python
+# ✅ 单调断言：版本号只增不减，日期只查格式
+BASE_VERSION = (2, 73, 0)
+
+def _ver_tuple(t):
+    m = re.search(r"version:\s*(\d+)\.(\d+)\.(\d+)", t)
+    return tuple(int(x) for x in m.groups()) if m else None
+
+_v = _ver_tuple(text)
+_vstr = ".".join(str(x) for x in _v) if _v else "none"
+check(_v is not None and _v >= BASE_VERSION,
+      "version >= " + ".".join(str(x) for x in BASE_VERSION) + " (got " + _vstr + ")")
+_lv = re.search(r"last_verified:\s*(\d{4}-\d{2}-\d{2})", text)
+check(_lv is not None,
+      "last_verified is a well-formed ISO date (got " + (_lv.group(1) if _lv else "none") + ")")
+```
+
+⇒ 守卫从「**只能过一次**」变成「**可长期复用**」。
+
+⚠️ **写法坑（本轮连踩两次）**：`"version >= %d.%d.%d" % (BASE_VERSION + (_v or ()))`
+会抛 `TypeError: not all arguments converted during string formatting` ——
+**tuple 拼接进 `%` 格式化时要小心**。本轮改用**字符串拼接**（`".".join(...)`）才稳。
+
+⚠️ **「改完守卫必须真跑一次」**（§0.17 同源）：本轮修这个守卫时**脚本自己崩了两次**
+（上面那个 `TypeError`）⇒ **lint 只查语法、查不出 `TypeError`**。
+
+**✅ 双样本验证（§0.17，两个方向都要跑）** —— 修完守卫后**立刻**造两个样本：
+
+| 样本 | 期望 | 实测 |
+|---|---|---|
+| 完好（真实文件） | exit 0 | exit 0 ✅ |
+| 损坏（版本回退到基线以下） | exit 1 | exit 1（`version >= 2.73.0 (got 2.72.0)`）✅ |
+| 损坏（`last_verified` 格式坏） | exit 1 | exit 1 ✅ |
+| 恢复 | exit 0 | exit 0 ✅ |
+
+⭐ **通则（本条与规则 1–9 完全不同的一类失效）**：
+> **「用来发现别人坏了」的脚本，本身也会「随时间过期」。**
+> ⇒ 写这类守卫时，**断言要选不变量**（版本单调、格式合法、集合相等），
+> **不要断言「某个具体字符串当前恰好是这样」**。
+> ⇒ 判别口诀：**「这条断言在下一轮还能成立吗？」** 不能 ⇒ 它是定时炸弹。
+
+> 📌 对应的共享陷阱编号：**陷阱 63**（`references/shared-proxy-service-pitfalls.md`）。
+
+⭐ **2026-12-19 实测补充：共享 pitfalls 文件已顶到工具的 100,000 字符上限**
+（实测 `skill_manage` 报 `content is 109,671 characters (limit: 100,000)`）
+⇒ **新增陷阱条目时，那个文件已无法再用 `skill_manage` 写入**。
+⇒ **本轮的处理**：陷阱 63 的完整内容**先落在 `references/batch-rewrite-safety.md` 规则 10**
+（本文件，16k 字符，还有余量），
+**共享文件那一侧留待下一轮用「先备份 → 分段写入 → 逐段校验」的方式补**
+（共享文件在 git 里 ⇒ **恢复靠备份/git，不靠重跑脚本**，§0.27）。
+⇒ **通则：共享文档接近上限时，新知识先落在「本库自己的 reference」里**，
+等下一轮有精力时再合并进共享文件 —— **不要为了赶进度硬塞**（写不进去就写不进去，
+硬塞会触发「截断成 0 字节」那类事故，§陷阱 60）。
+
 ## ⭐ 最容易被误解的一点：**断言是「防自己」的**
 
 本轮 abort 抓到的是**压缩脚本自己的 bug**（顺序写反），
