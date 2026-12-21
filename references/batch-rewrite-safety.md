@@ -601,6 +601,57 @@ for old, new in EXPECTED.items():
 ⚠️ **别用「把阈值调大」来止住误伤** —— 那是把断言退化成「什么都不查」，
 等于回到 §陷阱 47「恒绿守卫」。**误伤的正确修法是「换更精确的判据」，不是「放松判据」。**
 
+### 规则 11b：**「精确配对」断言必须用多重集（Counter）语义，并且要「双向」比对**（2026-12-21 实测）
+
+规则 11 给的判据是「精确配对」，但**没说清楚用什么集合语义** ——
+本轮实测**连错 5 次**，每一次都在写盘前 abort、每一次 `git diff --stat` 都是空的
+⇒ **全部是断言自己的问题，文档全程无损**。
+
+| # | abort 原因 | 真相 |
+|---|---|---|
+| 1 | 「dup header is not followed by the complete version」 | 🔴 **假设了固定行偏移**（+2），实际完整版在 +3 ⇒ 应**测量而非假设**（规则 9） |
+| 2 | 「expected-to-be-removed lines still present (6)」 | 🔴 **手打了块首行**（漏了行尾 `**`）⇒ 锚点手打必错 ⇒ 改用**短片段子串匹配** |
+| 3 | 同上（4 条） | 🔴 **集合差集语义**会**掩盖删除** —— 文档里出现多次的行（`> ```python`）差集算不出来 ⇒ 须用 **Counter 多重集** |
+| 4 | 同上（6 条） | 🔴 **新块复用了旧块的前两行** ⇒ 它们**不是「被删除」** ⇒ 期望集合算错了 |
+| 5 | 「unexpected content loss (7 lines): x7 `>`」 | 🔴 期望集**没有按多重集重算** ⇒ 改为**双向精确配对** |
+
+✅ **最终判据（规则 11 的完整形态）**：
+
+```python
+from collections import Counter
+
+old_block_c = Counter(l for l in old_block if l.strip())
+new_block_c = Counter(l for l in NEW_BLOCK if l.strip())
+
+expected_removed = (old_block_c - new_block_c) + Counter(deletions) + Counter([snap_old])
+expected_added   = (new_block_c - old_block_c) + Counter([snap_new])
+
+actual_removed = Counter(before_lines) - Counter(after_lines)
+actual_added   = Counter(after_lines) - Counter(before_lines)
+
+if actual_removed != expected_removed: abort("removed mismatch")
+if actual_added   != expected_added:   abort("added mismatch")
+```
+
+⭐ **为什么必须是多重集**：
+- `Counter` 差集只返回**「多出来的份数」** ⇒ 文档里出现 N 次的行，删掉 1 次**算得出来**，
+  但用 `set` 差集时「同一行的其它副本还在」会被**整个抵消** ⇒ **假阳性**；
+- 而 `Counter` 的**期望集**也必须按多重集算 —— 否则期望 1 份、实际有 2 份时判定逻辑会错位。
+
+⭐ **为什么必须「双向」**：
+- 只查 removed ⇒ 「新行没写进去」抓不到（内容被删干净了，removed 对得上）；
+- 只查 added ⇒ 「旧行没删掉」抓不到；
+- **两侧都相等** ⇒ 多改 / 漏改 / 改错**三类**都抓得到。
+
+⚠️ **「期望集」与「实际集」的构造必须对称** —— 这是本轮最隐蔽的一个坑：
+**新块复用旧块的前两行**（标题行要保持稳定）⇒ 那两行**根本没被删除**，
+把它们列进「预期删除」就永远对不上。
+
+⭐⭐ **本轮最值钱的一条**（§0.30 / 陷阱 64 的真实复现）：
+> **abort 之后的第一件事不是「改文档」，而是「看 `git diff --stat`」。**
+> 本轮连救 5 次 —— 前 4 次我都在怀疑「文档是不是被我改坏了」，
+> 实际上 **`git diff --stat` 一直是空的**：文件根本没被碰过。
+> ⇒ **看到 abort 先量 diff，再决定修谁。**
 ## ⭐ 最容易被误解的一点：**断言是「防自己」的**
 
 本轮 abort 抓到的是**压缩脚本自己的 bug**（顺序写反），
