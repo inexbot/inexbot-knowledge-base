@@ -1,8 +1,8 @@
 ---
 name: inexbot-knowledge-base
 description: "纳博特科技知识库 RAG：每天定时爬取 doc.inexbot.com，由 hermes-skill-proxy 在请求时进行内存检索并注入 system prompt。"
-version: 2.77.0
-last_verified: 2026-12-23
+version: 2.78.0
+last_verified: 2026-12-24
 author: Hermes Agent
 license: MIT
 metadata:
@@ -138,6 +138,8 @@ python3 ~/.hermes/skills/productivity/inexbot-knowledge-base/scripts/crawler.py 
 | `scripts/check_curator_patch_20261218.py` | **改 SKILL.md 之后的只读复核**：一次检查 ① frontmatter + 版本号 ② 表格行形态 ③ 真实 reference 都存在 ④ 快照索引覆盖不降 ⑤ 新增内容确实落地 ⇒ 退出码 0 = 补丁没把文档改坏。⚠️ **只读** |
 | `scripts/check_intra_line_dups.py` | ⭐ **「第 7 类损坏」守卫**（2026-12-22）：查「**同一行内部**出现重复子句」—— 四问/五问/重复块/mass-deletion **全部查不出**（重复块只查 ≥ 3 行连续）。判据 = **行内最长非重叠重复子串**（二分 + 单调谓词）＋ **两份不得重叠** ＋ **重复段须含 ≥ 30 个实义字符** |
 | `scripts/test_check_intra_line_dups.py` | **「第 7 类损坏」守卫的回归测试**（三样本）。⚠️ 合成样本的子句必须 ≥ 阈值长度（60 字符），否则守卫**正确地**不报 |
+| `scripts/check_shared_file_sync.py` | ⭐ **共享文件同步探针**（2026-12-23 新增）：实测两个 KB 的 `batch-rewrite-safety.md` / `shared-proxy-service-pitfalls.md` 的 sha12 是否一致。⚠️ **判据分三态**：两份开头那句「姊妹 KB 同源」声明**各自写的是对方的 skill 名**（合法不对称）⇒ 归一化后相等才算 [OK]（**只差视角措辞不算漂移**），归一化后不等才是 [FAIL]。⚠️ 首版直接比 sha12 ⇒ **恒红**（§陷阱 47 的镜像，真故障被淹没） |
+| `scripts/test_shared_file_sync_regression.py` | **共享文件同步探针的回归测试**（五样本：identical / perspective-wording / real-drift-missing-section / real-drift-different-body / missing-in-sister）。⚠️ 两个样本都要跑（§0.17）⇒ 恒绿与恒红同样无用 |
 > 💡 **别再手搓那三条命令查部署状态** —— 用 `check_proxy_env.py`（2026-11-06 从姊妹 KB 同步）：
 > ```bash
 > /usr/bin/python3 ~/.hermes/skills/productivity/inexbot-knowledge-base/scripts/check_proxy_env.py --units
