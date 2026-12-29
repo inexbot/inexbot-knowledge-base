@@ -70,6 +70,8 @@ def main() -> int:
     ap.add_argument("--kb", default="inexbot", choices=sorted(KB_ROOTS))
     ap.add_argument("--expect-dir-pages", type=int, default=None,
                     help="override the expected number of '/index.html' entries")
+    ap.add_argument("--no-network", action="store_true",
+                    help="skip the live sitemap cross-check (use the hardcoded baseline)")
     args = ap.parse_args()
 
     kb = args.kb
@@ -102,14 +104,40 @@ def main() -> int:
         problems.append(f"raw file count {raw_files} != index entries {n_entries}")
 
     # 2) url_suffix distribution
-    expected_dir = args.expect_dir_pages
-    if expected_dir is None:
-        expected_dir = EXPECTED_DIR_PAGES.get(kb)
+    #
+    # The authoritative expectation is the LIVE upstream sitemap count of
+    # directory pages. A hardcoded constant goes stale the moment upstream
+    # adds or removes a section (2026-12-29: 15 -> 22) and the probe then
+    # reports a FAIL that is really just a stale baseline. Section 0.30:
+    # fix the criterion, not the data.
+    hardcoded = EXPECTED_DIR_PAGES.get(kb)
+    live_dir = None
+    if "--no-network" not in sys.argv:
+        try:
+            live_dir = count_sitemap_dir_pages(SITEMAP_URLS[kb])
+            print(f"sitemap dir pages (live)         : {live_dir}")
+        except Exception as e:
+            print(f"sitemap cross-check skipped: {e}")
+
+    if args.expect_dir_pages is not None:
+        expected_dir = args.expect_dir_pages
+        basis = "--expect-dir-pages (explicit)"
+    elif live_dir is not None:
+        expected_dir = live_dir
+        basis = "live upstream sitemap (authoritative)"
+    else:
+        expected_dir = hardcoded
+        basis = "hardcoded baseline (sitemap unreachable)"
+
+    if hardcoded is not None and live_dir is not None and hardcoded != live_dir:
+        print(f"note: hardcoded baseline {hardcoded} != live sitemap {live_dir} "
+              f"-- upstream section count changed; using the live value")
 
     if expected_dir is not None:
         got_dir = dist.get("/index.html", 0)
         got_html = dist.get(".html", 0)
-        print(f"expected dir pages ('/index.html'): {expected_dir}   got: {got_dir}")
+        print(f"expected dir pages ('/index.html'): {expected_dir}   got: {got_dir}"
+              f"   [basis: {basis}]")
         if got_dir != expected_dir:
             problems.append(
                 f"url_suffix: expected {expected_dir} '/index.html' entries, "
@@ -126,18 +154,13 @@ def main() -> int:
     else:
         print("expected dir pages: (not asserted for this KB)")
 
-    # 3) optional live cross-check against the upstream sitemap
-    if expected_dir is not None and "--no-network" not in sys.argv:
-        try:
-            sitemap_dir = count_sitemap_dir_pages(SITEMAP_URLS[kb])
-            print(f"sitemap dir pages (live)         : {sitemap_dir}")
-            if sitemap_dir != expected_dir:
-                problems.append(
-                    f"sitemap reports {sitemap_dir} directory pages but "
-                    f"index expects {expected_dir} -- upstream may have added/removed a section"
-                )
-        except Exception as e:
-            print(f"sitemap cross-check skipped: {e}")
+    # 3) live cross-check: only meaningful when the expectation did NOT come
+    #    from the live sitemap itself.
+    if live_dir is not None and expected_dir is not None and live_dir != expected_dir:
+        problems.append(
+            f"sitemap reports {live_dir} directory pages but "
+            f"index expects {expected_dir} -- upstream may have added/removed a section"
+        )
 
     print("-" * 70)
     if problems:
