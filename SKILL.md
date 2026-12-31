@@ -1,8 +1,8 @@
 ---
 name: inexbot-knowledge-base
 description: "纳博特科技知识库 RAG：每天定时爬取 doc.inexbot.com，由 hermes-skill-proxy 在请求时进行内存检索并注入 system prompt。"
-version: 2.81.0
-last_verified: 2026-12-29
+version: 2.82.0
+last_verified: 2026-12-30
 author: Hermes Agent
 license: MIT
 metadata:
@@ -117,33 +117,33 @@ python3 ~/.hermes/skills/productivity/inexbot-knowledge-base/scripts/crawler.py 
 | `scripts/diagnose_502_timeout.py` | **502 超时归因探针**：把「proxy 返回 502」定位到具体层 |
 | `scripts/check_proxy_env.py` | **线上环境变量守卫**：校验 proxy **运行进程**真正继承的 5 个变量 + `/etc` unit + repo 模板三处 sha12 一致（**hash-only**）。`--units` 额外解析两份 unit |
 | `scripts/check_url_to_index_key.py` | **反向查表守卫**：校验「proxy url → index.json key」的归一化写法。⚠️ **归一化必须按 KB 分开**（`inexbot` 只换 `%26`/`%2B`；`inexbot-open` 需整体 `unquote`）⇒ 同一规则套两个 KB = 大面积假 miss |
-| `scripts/check_retrieval_chain.py` | **检索链路审计**：按**字符数**判「真静默降级」（snippet `==800` 才是降级）。⚠️ 必须比字符数不是字节数（中文 1 字 = 3 字节） |
+| `scripts/check_retrieval_chain.py` | **检索链路审计**：按**字符数**判「真静默降级」（snippet `==800` 才是降级）。 |
 | `scripts/check_citation_links.py` | **引用链接实网可达性**：按 proxy 的 `_kb_url()` 规则生成链接并抽样实网 GET 判 200/404（`verify_kb.py` 只抽 12 条）。⚠️ **链接必须带 `url_suffix`**；脚本会**把全部目录页强制并入样本** |
 | `scripts/check_sitemap_count.py` | **上游 sitemap 条目数对账**：数上游 zh `<loc>` 个数与本地 index 比对 —— **独立于本地缓存**的漂移判据。⚠️ sitemap 是**单行** XML，`grep -c` 返回 **1**，必须用 `re.findall` |
-| `scripts/check_short_snippet_class.py` | **短 snippet 独立分类**：把 `snippet<60ch` 拆成「真故障」与「正常占位页」—— 判别靠内容不靠长度（md 含 `Not Found` = 真 BUG）。⚠️ md 定位必须 `importlib` 复用 crawler 的 `slugify()` |
+| `scripts/check_short_snippet_class.py` | **短 snippet 独立分类**：把 `snippet<60ch` 拆成「真故障」与「正常占位页」—— 判别靠内容不靠长度（md 含 `Not Found` = 真 BUG）。 |
 | `scripts/check_index_field_dist.py` | **索引「字段分布」对账**：抓「漏传字段」的**静默降级**（§陷阱 51）。判据：`url_suffix` 分布必须 == `{'.html': N-目录页, '/index.html': 目录页}`。⚠️ **任何「重建/重刷」类脚本跑完都要跑它** |
 | `scripts/check_token_consistency.py` | **token 级一致性检查**：内存侧用 `_doc_scores[kb]`（**不是** `_index_data`），磁盘侧字段名用 `title`/`description`/`content_snippet`（**不是** `desc`/`content`），两边同一套 jieba 规则。⚠️ 脚本会检测「差异数整齐等于条目数」这一取错名的指纹（§陷阱 18） |
 | `scripts/check_url_forms.py` | ⭐ **上游「URL 形态」三形态探测**（§陷阱 43 要求每轮跑）。URL **必须从 `index.json` 真实条目取**（手拼会误判）。⚠️ **判据看末尾 VERDICT 行**（明细里的目录页 404 是假 FAIL）；**两库都要探** |
 | `scripts/check_shared_pitfalls_structure.py` | **共享 pitfalls 结构自检**：查「重复块 / 孤儿块 / 标题截断 / 正文交错」。收尾必跑。⚠️ 现版跳过围栏块（旧版把围栏里的重复命令误报 ⇒ 恒红假红灯） |
-| `scripts/check_git_channel.py` | **git 通道探针**：判 HTTPS(443) / SSH 哪条通道可用。⚠️ socket 探针会「假绿」（§陷阱 30）⇒ 判据是「push 失败后立即复探」 |
+| `scripts/check_git_channel.py` | **git 通道探针**：判 HTTPS(443) / SSH 哪条通道可用。 |
 | `scripts/check_skill_md_integrity.py` | **SKILL.md 四问完整性校验**：改 SKILL.md 后跑它 —— ① frontmatter ② **表格行 0 处畸形** ③ reference 快照文件一个没删 ④ 被引用的 reference 都存在（**姊妹 KB 交叉引用不算缺失**） |
 | `scripts/check_snapshot_index_coverage.py` | ⭐ **快照索引覆盖守卫**（四问校验的第 5 问）：枚举全部 `references/crawl-state-*.md`，把索引表里的「A … D」**按区间语义展开**（连续闭区间；`+` 分隔独立区间组），断言**每个快照都有索引行**。⚠️ **任何压缩 / 合并索引行的操作，跑完都要跑它** |
-| `scripts/test_snapshot_index_coverage.py` | **快照索引覆盖守卫的回归测试**（三样本）。⚠️ 样本都要跑（§0.17）⇒ **「恒红」与「恒绿」同样无用** |
-| `scripts/test_skill_md_integrity.py` | **四问校验的回归测试**（双样本）。⚠️ 守卫脚本入库前必须双样本验证 |
+| `scripts/test_snapshot_index_coverage.py` | **快照索引覆盖守卫的回归测试**（三样本）。 |
+| `scripts/test_skill_md_integrity.py` | **四问校验的回归测试**（双样本）。 |
 | `scripts/check_reload_timer.py` | **重载链守卫**：判 proxy 的 5h 自动重载链是否还活着。⚠️ 判据是「age < RELOAD 的非主线程里最老的那一个」**且**「`/health` 的 docs == 磁盘条目数」——**不要用「age 落在 5h 附近」**（§陷阱 21） |
 | `scripts/check_duplicate_blocks.py` | ⭐ **重复块守卫**（§0.24，第 5 类损坏）：查「同一段内容在同一个文件里出现两次」。判据 = **最大公共连续行段 ≥ 3 行**（剥 `>` 引述 + 折叠空白；围栏代码块整体屏蔽）。⚠️ **不要用固定宽度滑窗**（块长非窗口整数倍时永远对不齐 ⇒ 假绿）。⭐ 与姊妹库 `check_heading_dups.py` 的区别：姊妹版查「标题」在工作树 vs HEAD 重复，本脚本查「内容块」在**同一文件内**重复（不依赖 git）⇒ **两个都跑** |
 | `scripts/test_check_duplicate_blocks.py` | **重复块守卫的回归测试**（双样本） |
 | `scripts/check_mass_deletion.py` | ⭐ **「第 6 类损坏」守卫**（2026-12-16）：查「**内容被大面积删除但文件仍在**」。判据 = **diff 规模**（删除行数 ≥ 200 且占比 ≥ 10%）＋ **单位量收缩**。⚠️ **`git status --short` 只说「脏不脏」，`git diff --stat` 才说「坏多坏」** |
-| `scripts/test_check_mass_deletion.py` | **「第 6 类损坏」守卫的回归测试**（五样本）。⚠️ 两个方向都要跑（§0.17） |
-| `scripts/check_curator_patch_20261218.py` | **改 SKILL.md 之后的只读复核**：一次检查 ① frontmatter + 版本号 ② 表格行形态 ③ 真实 reference 都存在 ④ 快照索引覆盖不降 ⑤ 新增内容确实落地 ⇒ 退出码 0 = 补丁没把文档改坏。⚠️ **只读** |
+| `scripts/test_check_mass_deletion.py` | **「第 6 类损坏」守卫的回归测试**（五样本）。 |
+| `scripts/check_curator_patch_20261218.py` | **改 SKILL.md 之后的只读复核**：一次检查 ① frontmatter + 版本号 ② 表格行形态 ③ 真实 reference 都存在 ④ 快照索引覆盖不降 ⑤ 新增内容确实落地 ⇒ 退出码 0 = 补丁没把文档改坏。 |
 | `scripts/check_intra_line_dups.py` | ⭐ **「第 7 类损坏」守卫**（2026-12-22）：查「**同一行内部**出现重复子句」—— 四问/五问/重复块/mass-deletion **全部查不出**（重复块只查 ≥ 3 行连续）。判据 = **行内最长非重叠重复子串**（二分 + 单调谓词）＋ **两份不得重叠** ＋ **重复段须含 ≥ 30 个实义字符** |
 | `scripts/check_encoding_corruption.py` | ⭐ **「第 8 类损坏」守卫**（2026-12-25 新增）：查「**内容被替换字符静默破坏**」—— U+FFFD（`\ufffd`）或孤立代理项。⚠️ **四问/五问/重复块/mass-deletion/行内重复/共享同步探针全部查不出**（共享同步探针做「归一化后比较」⇒ **两边同样坏就相等** ⇒ 假绿）。判据 = **字节流里有无 UTF-8 编码的 U+FFFD** ＋ **孤立代理项计数**（绝对判据，不做相对比较） ⚠️ 守卫自己的文件里**不得出现字面 U+FFFD**（哪怕只是举例）⇒ 否则自己恒红 |
-| `scripts/test_check_encoding_corruption.py` | **「第 8 类损坏」守卫的回归测试**（**四样本**：clean / fffd-corruption / lone-surrogate / empty-dir）。⚠️ **四个样本都要跑**（§0.17）⇒ 恒绿与恒红同样无用 |
+| `scripts/test_check_encoding_corruption.py` | **「第 8 类损坏」守卫的回归测试**（**四样本**：clean / fffd-corruption / lone-surrogate / empty-dir）。 |
 | `scripts/check_unfilled_placeholders.py` | ⭐ **「第 9 类损坏」守卫**（2026-12-28 新增）：查「**该填数字的位置却写着变量名**」—— 12-25 那轮的快照把「净减 ⬜⬜⬜ 字符」原样提交进了仓库（另有一个 `E2E_RESULT` 占位符潜伏到 12-28 才被填上）。⚠️ **四问/五问/重复块/mass-deletion/行内重复/编码守卫全部查不出**（占位符是**合法 ASCII**、markdown 完全正常 ⇒ 读起来没有任何异常）。判据 = **三个合取**：① 形状 `[A-Z][A-Z0-9]*(_[A-Z0-9]+)+` ② 值位被 `**`/`` ` `` 包住 ③ 闭合标记后紧跟**单位词**（字符/次/行/秒…）—— **第 ③ 条是「缺值」与「合法标识符」的分界**（`HERMES_TIMEOUT` 等不跟单位 ⇒ 不误报）⚠️ 围栏屏蔽要认**引用块里的围栏**（`> ```bash`）—— 否则会把自己刚写的示例报成真故障（§0.26 同款已知假红） |
 | `scripts/test_check_unfilled_placeholders.py` | **「第 9 类损坏」守卫的回归测试**（**三层**：语法 / 行为双向 / **语义**）。⚠️ 语义层逐条断言 9 个行为点（**规则写反了前两层照样绿**）；本轮首跑即靠它抓到「空目录 exit 2 ≠ 期望的 exit 0」⇒ **修判据而不是改测试**（§0.17）。⚠️ 例示 token 必须**动态构造**（`"_".join([...])`）⇒ 否则守卫自己恒红 |
-| `scripts/test_check_intra_line_dups.py` | **「第 7 类损坏」守卫的回归测试**（三样本）。⚠️ 合成样本的子句必须 ≥ 阈值长度（60 字符），否则守卫**正确地**不报 |
+| `scripts/test_check_intra_line_dups.py` | **「第 7 类损坏」守卫的回归测试**（三样本）。 |
 | `scripts/check_shared_file_sync.py` | ⭐ **共享文件同步探针**（2026-12-24 收尾必跑）：实测两个 KB 的 `batch-rewrite-safety.md` / `shared-proxy-service-pitfalls.md` 的 sha12 是否一致。⚠️ **判据分三态**：两份开头那句「姊妹 KB 同源」声明**各自写的是对方的 skill 名**（合法不对称）⇒ 归一化后相等才算 [OK]（**只差视角措辞不算漂移**），归一化后不等才是 [FAIL]。⚠️ 首版直接比 sha12 ⇒ **恒红**（§陷阱 47 的镜像，真故障被淹没）。📌 判据推导见 `references/shared-file-sync-probe.md` |
-| `scripts/test_shared_file_sync_regression.py` | **共享文件同步探针的回归测试**（五样本：identical / perspective-wording / real-drift-missing-section / real-drift-different-body / missing-in-sister）。⚠️ 两个样本都要跑（§0.17）⇒ 恒绿与恒红同样无用 |
+| `scripts/test_shared_file_sync_regression.py` | **共享文件同步探针的回归测试**（五样本：identical / perspective-wording / real-drift-missing-section / real-drift-different-body / missing-in-sister）。 |
 > 💡 **别再手搓那三条命令查部署状态** —— 用 `check_proxy_env.py`（2026-11-06 从姊妹 KB 同步）：
 > ```bash
 > /usr/bin/python3 ~/.hermes/skills/productivity/inexbot-knowledge-base/scripts/check_proxy_env.py --units
@@ -1024,6 +1024,33 @@ md slug 解析失败 / sitemap `&amp;` 未转义**这四类故障**完全无感*
 >
 > 📌 完整案例见 `references/crawl-state-2026-12-29.md` §四之②。
 
+> ⚠️ **第 0.35 步（2026-12-30 实测）：压缩的写盘前断言要用「事实级」判据 ——
+> 逐字覆盖率会把「事实都在」误判成「信息丢失」**
+>
+> **现象**：压缩 SKILL.md 的断言首版写成「被删段落必须被引用文件**逐字覆盖 ≥ 55%**（30 字 shingle）」
+> ⇒ **首跑即 ABORT**（`遗留压测进程占用端口` 只有 29% 覆盖），而那段文字的**全部事实**
+> （`proxy_reload_test` / `8646` / `pkill`）**确实都在** `proxy-runtime-freshness.md` 里。
+>
+> **根因**：reference 文件是**改写（paraphrase）不是复制** ⇒ 句式不同 ⇒ **逐字覆盖率天然偏低**
+> ⇒ **shingle 覆盖率是错的判据**（它把「事实都在」误判成「信息丢失」）。
+>
+> ✅ **正确判据 = 事实级**：为每个被删段落列出**关键事实串**，断言
+> ① 事实串**确实存在于**所引用的 reference 文件 **且** ② 事实串**也存在于**新写的精简文本
+> ⇒ 两条都满足才允许删除。**既防「删掉知识」，又不会因改写而假红。**
+>
+> ⚠️ 这是「守卫/断言自己也会假红」（§0.26 / §陷阱 47）在「写盘前断言」上的同款变体
+> —— 12-21 那轮压缩断言连错 5 次也是同一类问题 ⇒ **通则：断言的判据要和「被保护对象」同粒度**（§0.28）。
+> 「被保护对象」在这里是**事实**，不是**字符串**。
+>
+> ⭐ **附带收益：断言当场抓到了「我自己写错的引用归属」**（把「heredoc 拦截」那条的引用文件写成
+> `shared-proxy-service-pitfalls.md`，但 `intersection` 那个集合方法实际只在
+> `proxy-runtime-freshness.md`）⇒ **断言是「防自己」的**（§0.22）——
+> 它抓到的是**我的归属写错**，不是文档坏了 ⇒ 判别口诀仍是 §0.30 的「abort 后先看 `git diff --stat`」。
+>
+> 📌 完整案例见 `references/crawl-state-2026-12-30.md` §三；
+> 📌 完整方法论（含「压缩收益递减」与「别为了凑数放宽断言」）见
+> `references/batch-rewrite-safety.md` **规则 12**。
+
 > ⚠️ **第 0.25 步（2026-12-14 实测）＝ 压缩的第三优先级 = 「删正文里与 references 重复的复述」** —— 当优先级 ①（压单行超长行）已归零时的唯一有效手段；压缩前必须逐个核实「被删内容在 reference 里确实存在」（否则是删知识，不是压缩），断言要断言「整行」而不是「子串」（子串会出现合法的第二处引用 ⇒ 恒红）。
 >
 > ⚠️ **第 0.26 步（2026-12-15 实测）＝ 守卫脚本自己也会「假红」** —— 重复块守卫的 `fenced_mask()` 漏认「引用块里的围栏」（`> ```bash`）⇒ 把「同一命令在两处复用」误报成重复块 ⇒ **假红比假绿更危险**（会让人去「修」一个没坏的东西）。⇒ **通则：守卫报出的「故障」，动手前先用合成样本复现一次**（§0.17）。
@@ -1205,13 +1232,13 @@ md slug 解析失败 / sitemap `&amp;` 未转义**这四类故障**完全无感*
 
 | 文件 | 覆盖内容 |
 |---|---|
-| **`references/shared-proxy-service-pitfalls.md`** | ⭐ **两个 KB 共用的 proxy 服务运维坑（跨 KB 权威来源）**：**§陷阱 1–64 全谱**，每条一个 `### 陷阱 N` 小节（小节标题即摘要 ⇒ **行内的摘要列表已删除，不要重复维护**）。**全部陷阱号**：1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64。　⚠️ **原文才是权威来源**（含每条的「现象 / 判据 / 修法」）。|
+| **`references/shared-proxy-service-pitfalls.md`** | ⭐ **两个 KB 共用的 proxy 服务运维坑（跨 KB 权威来源）**：**§陷阱 1–64 全谱**，每条一个 `### 陷阱 N` 小节（小节标题即摘要 ⇒ **行内的摘要列表已删除，不要重复维护**）。⚠️ **原文才是权威来源**（含每条的「现象 / 判据 / 修法」）。|
 | **`references/shared-script-sync-direction.md`** | ⭐ **共享脚本同步：「新」≠「对」——必须用损坏样本实测两个版本**（2026-11-26 新增，补充 §陷阱 45）：「哪个版本更新」与「哪个版本正确」是**两个独立问题** ⇒ 「内容不同但同样自洽」的版本会被判为「可以覆盖」⇒ **把有缺陷的版本覆盖了姊妹**（两边跑的是同一个 proxy）。**✅ 五步纪律**：造损坏样本 → 两版各跑损坏样本 → 两版各跑完好样本 → 采纳「能报出损坏」的那个 → sha1 双向核对。⚠️ **两个样本都要跑**：只跑完好样本查不出**假绿**，只跑损坏样本查不出**恒红**（§陷阱 47）⇒ **「恒红」与「恒绿」同样无用**。⚠️ 坑：直接粘贴判据会 `NameError`（姊妹版依赖 `SIG_LINES` 等定义 ⇒ 移植整个判据块或整个文件） |
 | **`references/upstream-url-suffix-routing.md`** | ⭐ **上游改「URL 形态」（2026-11-19 新增，2026-11-21 扩）**：`.html` 后缀路由导致引用链接 100% 404 / 根因（index key 丢失「目录页 vs 普通页」信息）/ 判别三形态法 / sitemap 形态取判据 / 修复清单（crawler + proxy + 6 个审计脚本）/ 顺带修掉的两个假阳性（字面 ZWSP 被吞、漂移探针 100% HTTP404）/ 「先部署 + 先提交再写报告」教训 / ⭐ **§0（2026-11-21）：上游「URL 形态」是反复漂移的变量** —— 三档判别表（裸路径路由 / 只认后缀 / 两套并存）+ **处置原则表**（收紧 ⇒ 全套修复；放宽 ⇒ **不改代码**）+ **「探测必须用 index.json 的真实条目，别手拼 URL」**（手拼 `/zh/操作手册`+`.html`=404 会误判）/ **绝不因裸形态可用就删 `url_suffix` 兼容层** |
 | **`references/skill-md-integrity-and-probe-reading.md`** | ⭐ **改 SKILL.md 之后怎么确认没改坏 + 探针输出里的「假 FAIL」怎么读**（2026-12-02 新增）：**SKILL.md 四问校验**（frontmatter 完整 / 表格行 0 处畸形 / reference 快照文件一个没删 / 被引用的 reference 都存在 —— **姊妹 KB 的交叉引用不算缺失**）+ **压缩历史快照行的推荐手法与体积基线** + ⚠️ **「存在性检查报一批缺失」先怀疑自己脚本的路径拼接**（§陷阱 26/40 家族）+ **⭐ 探针「假 FAIL」判读表** —— `check_url_forms.py` 会把**目录页**用 `.html` 打的 404 打印成 `FAIL html 404`（**不是故障**）⇒ **看末尾 VERDICT 行 + 用 `check_citation_links.py` 交叉验证** |
 | **`references/cron-round-closing-discipline.md`** | ⭐ **cron 轮次「收尾纪律」（2026-12-10 新增）**：**三件每轮都可能出错、且出错时不报错**的动作 —— ① **`--baseline-snapshots` 是绝对计数** ⇒ 新增快照必然让四问校验的校验 3 **假红灯**（「多了」与「少了」措辞不区分）⇒ **先 `ls crawl-state-*.md \| wc -l` 取基线再校验**，并配合第 5 问（快照索引覆盖）② **同步共享文件时只 `git add <单个路径>`**，绝不用 `git add -A` —— 姊妹可能有在制品，`-A` 会把她的半成品卷进我的 commit；她的脏 ≠ 我的泄漏（判据要带 repo 归属）③ **统计失败次数前先 `wc -l` 验输入行数 > 0**（恒绿守卫 vs 恒红，陷阱 57）＋ **「姊妹在我之后又提交了」不影响我的 push 判定**（`--is-ancestor` 判「我的 commit 在不在远端历史」，不是「远端 HEAD 是不是我的」） |
-| **`references/batch-rewrite-safety.md`** | ⭐ **批量改写脚本的安全性**（2026-12-08 新增，12-12 / 12-16 / 12-18 / 12-19 / 12-21 再扩充）：压缩 / 合并 / 重写表格行时的**硬规则** —— 每个规则都是该文件里的一个 `### 规则 N` 小节（小节标题即摘要 ⇒ **行内的规则清单已删除，不要重复维护**）。**全部规则号**：0,1,2,2b,3,4,7,8,9,10,11,11b,11c。　⚠️ **最易踩的三条**：① **断言是「防自己」的** —— 首次运行即 abort 抓到的往往是**脚本自己的 bug**（abort 发生在写盘前 ⇒ 文件未被写坏）② **abort 后第一件事是看 `git diff --stat`：为空 ⇒ 是断言错了不是文档坏了** ③ **恢复靠备份/git，不靠「重跑脚本」**（且**「恢复」与「捞回新内容」是两件事** —— 盲目 `git checkout` 会把泄漏进来的新知识丢掉）。|
-| **`references/crawl-state-2026-10-31.md`** … **`references/crawl-state-2026-12-29.md`** | ⭐ **快照总索引（58 轮）** —— **最新基线（12-29）：上游首次变化 → 604 页**（565 + **39** 新增「系统报错」章节：RTL-24.03 / RTL-25.01 两套报错查询；sitemap zh **604 == 本地 604**，总 `<loc>` 1151）／ index **1,953,991 bytes**（sha12 `949e93f0560c`）／ 漂移 `CHANGED: 565 -> 604`（抽样 25 页全 SAME）／ 引用链接 **82/82 全 200**（含新增 39 页 **39/39 全 200**）／ 反查 **96/96**、真静默降级 0 ／ token 级 0 不一致／ **内存 565 ≠ 磁盘 604 ⇒ 本轮已 restart proxy**／ 上游「URL 形态」**DUAL** ⇒ **不改代码**（§陷阱 43）／ `verify_kb.py` **本库 0 失败**（4 项全属 `[inexbot-open]` 死缓存）／ ⭐ **各轮要点索引**（详版见对应快照文件）：**§0.19**（12-19：唯一完整判据 = 工作树 + 未跟踪**两者皆空**）／ **§0.25**（12-14：压缩第三优先级 = 删正文里与 reference 重复的复述）／ **§0.26**（12-15：守卫脚本自己也会「假红」⇒ 动手前先用合成样本复现）／ **§0.27**（12-16：第 6 类损坏 = 大面积删除但文件仍在 ⇒ 判据 = `git diff --stat` 的**规模**）／ **§0.28**（12-18：断言粒度必须与被保护对象同粒度）／ ⭐ **⭐ 泄漏 ≠ 损坏**（12-19：不是第 6 类损坏就**补 commit**，**盲目 `git checkout` 会丢掉知识**）／ ⭐ **⭐ 压缩断言连错 5 次（12-21）**：期望集必须用 Counter 多重集 + 双向精确配对／ ⭐ **第 7 类损坏 = 单行内重复（12-22）** ⇒ `check_intra_line_dups.py` + 三样本回归／ ⭐ **⭐ 块替换的期望集合要用「净增量」（12-23）** ／ ⭐ **⭐ 新守卫的「合法不对称」会让它恒红（12-24）** ⇒ 归一化后再比（三态 `identical/perspective/drift`）／ ⭐ **⭐ 第 8 类损坏 = 编码损坏（12-25）** ⇒ `check_encoding_corruption.py` + 四样本回归／ ⭐ **⭐ 第 9 类损坏 = 未填写的占位符（12-28）** ⇒ `check_unfilled_placeholders.py` + 三层回归／ ⭐ **⭐ §0.32「e2e 起跑得早 ≠ 跑得完」（12-28）**：**同步阻塞的迭代会偷走探针的墙钟**／ ⭐ **⭐ §0.33「单行重复对重复块守卫不可见」（12-29）**：判据是「≥ 3 行连续」⇒ 单行重复**查不出**／ ⭐ **⭐ §0.34「守卫的硬编码基线会随上游漂移」（12-29）**：目录页数 15 → 22 ⇒ 探针报假 FAIL ⇒ **实时 sitemap 才是权威判据**（§0.30：修判据，不是修被检对象）|
+| **`references/batch-rewrite-safety.md`** | ⭐ **批量改写脚本的安全性**（2026-12-08 新增，12-12 / 12-16 / 12-18 / 12-19 / 12-21 再扩充）：压缩 / 合并 / 重写表格行时的**硬规则** —— 每个规则都是该文件里的一个 `### 规则 N` 小节（小节标题即摘要 ⇒ **行内的规则清单已删除，不要重复维护**）。⚠️ **最易踩的三条**：① **断言是「防自己」的** —— 首次运行即 abort 抓到的往往是**脚本自己的 bug**（abort 发生在写盘前 ⇒ 文件未被写坏）② **abort 后第一件事是看 `git diff --stat`：为空 ⇒ 是断言错了不是文档坏了** ③ **恢复靠备份/git，不靠「重跑脚本」**（且**「恢复」与「捞回新内容」是两件事** —— 盲目 `git checkout` 会把泄漏进来的新知识丢掉）。|
+| **`references/crawl-state-2026-10-31.md`** … **`references/crawl-state-2026-12-30.md`** | ⭐ **快照总索引（58 轮）** —— **最新基线（12-30）：上游稳态 604 页**（12-29 首次变化 565→604：新增 39 页「系统报错」章节 RTL-24.03 / RTL-25.01；12-30 为**第 2 轮零变化**，index **逐字节相同**）／ sitemap zh **604 == 本地 604**，总 `<loc>` 1151 ／ index **1,953,991 bytes**（sha12 `949e93f0560c`）／ 漂移 `IDENTICAL`（抽样 25 页全 SAME）／ 引用链接 **82/82 全 200**（含新增 39 页 **39/39 全 200**）／ 反查 **96/96**、真静默降级 0 ／ token 级 0 不一致／ **12-30：内存 604 == 磁盘 604 ⇒ 无需 restart proxy**（避免打断姊妹 KB 的 e2e 探针）／ 上游「URL 形态」**DUAL** ⇒ **不改代码**（§陷阱 43）／ `verify_kb.py` **本库 0 失败**（4 项全属 `[inexbot-open]` 死缓存）／ ⭐ **各轮要点索引**（详版见对应快照文件）：**§0.19**（12-19：唯一完整判据 = 工作树 + 未跟踪**两者皆空**）／ **§0.25**（12-14：压缩第三优先级 = 删正文里与 reference 重复的复述）／ **§0.26**（12-15：守卫脚本自己也会「假红」⇒ 动手前先用合成样本复现）／ **§0.27**（12-16：第 6 类损坏 = 大面积删除但文件仍在 ⇒ 判据 = `git diff --stat` 的**规模**）／ **§0.28**（12-18：断言粒度必须与被保护对象同粒度）／ ⭐ **⭐ 泄漏 ≠ 损坏**（12-19：不是第 6 类损坏就**补 commit**，**盲目 `git checkout` 会丢掉知识**）／ ⭐ **⭐ 压缩断言连错 5 次（12-21）**：期望集必须用 Counter 多重集 + 双向精确配对／ ⭐ **第 7 类损坏 = 单行内重复（12-22）** ⇒ `check_intra_line_dups.py` + 三样本回归／ ⭐ **⭐ 块替换的期望集合要用「净增量」（12-23）** ／ ⭐ **⭐ 新守卫的「合法不对称」会让它恒红（12-24）** ⇒ 归一化后再比（三态 `identical/perspective/drift`）／ ⭐ **⭐ 第 8 类损坏 = 编码损坏（12-25）** ⇒ `check_encoding_corruption.py` + 四样本回归／ ⭐ **⭐ 第 9 类损坏 = 未填写的占位符（12-28）** ⇒ `check_unfilled_placeholders.py` + 三层回归／ ⭐ **⭐ §0.32「e2e 起跑得早 ≠ 跑得完」（12-28）**：**同步阻塞的迭代会偷走探针的墙钟**／ ⭐ **⭐ §0.33「单行重复对重复块守卫不可见」（12-29）**：判据是「≥ 3 行连续」⇒ 单行重复**查不出**／ ⭐ **⭐ §0.34「守卫的硬编码基线会随上游漂移」（12-29）**：目录页数 15 → 22 ⇒ 探针报假 FAIL ⇒ **实时 sitemap 才是权威判据**（§0.30：修判据，不是修被检对象）／ ⭐ **⭐ §0.35「压缩断言用事实级判据，不是逐字覆盖率」（12-30）**：reference 文件是**改写**不是复制 ⇒ shingle 覆盖率会把「事实都在」误判成「信息丢失」⇒ **断言要按事实串核对**（§0.28 同粒度）｜|
 | **`references/unfilled-placeholder-damage-class.md`** | ⭐ **第 9 类损坏：「未填写的占位符」**（2026-12-28 新增）：查「**该填数字的位置却写着变量名**」—— 12-25 那轮把「净减 ⬜⬜⬜ 字符」提交进了仓库（另有一个 `E2E_RESULT` 占位符潜伏 3 天）。⚠️ **四问/五问/重复块/mass-deletion/行内重复/编码守卫全部查不出**（占位符是**合法 ASCII** ⇒ 文档读起来完全正常，但那个数根本不存在）。✅ 判据 = **三个合取**：① SCREAMING_SNAKE 形状 ② 值位被 `**`/`` ` `` 包住 ③ **紧跟单位词**（第 ③ 条是「缺值」与「合法标识符」的分界）⚠️ 三个实现坑：守卫自己不得出现字面占位符／围栏屏蔽要认**引用块里的围栏**（§0.26 同款假红）／空目录 ⇒ exit **0** 不是 exit 2 |
 | **`references/shared-file-sync-probe.md`** | ⭐ **共享文件同步探针**（2026-12-24 新增）：**为什么共享文件会漂移**（声明写在头上没人核，12-23 实测姊妹副本整段缺规则 11b）+ ⭐⭐ **「合法不对称」会让守卫恒红**（两份开头那句「姊妹 KB 同源」**各自写的是对方的 skill 名** ⇒ 直接比 sha12 **每轮都红** ⇒ §陷阱 47 的镜像）⇒ **判据必须归一化后再比**（三态 `identical/perspective/drift`，两个 KB 名 token 都要替换）+ ⭐ **「新」≠「对」** ⇒ 采纳姊妹版前用**损坏样本**实测两版（§陷阱 45 五步纪律）+ ⭐ **收尾只 `git add <单个路径>`，绝不用 `-A`**（姊妹可能在制品） |
 | **`references/proxy-timeout-layer-anatomy.md`** | ⭐ **proxy → gateway → LLM 全链路超时解剖**（2026-11-04）：各层 timeout 一览 + **`gateway_timeout` 是 inactivity 不是墙钟** + 重试把 900s 乘成 2700s + api_server 无 HTTP 层超时 / **注入体积实测 11k–21k 字符**（LLM 延迟根因）/ **nginx :80 不是 proxy 消费者**（别误判）/ **改 unit 的安全做法**（锚点插入 + sha256 校验密钥）/ 「一轮全绿 ≠ 已修复」的判读 |
@@ -1370,34 +1397,15 @@ doc.inexbot.com 上很多「常见问题/伺服报错」系列的页面就是 1�
 
 **这是真实的互相覆盖风险，不是理论问题** —— 两个 KB 的 cron 都定在 11:00，会写进彼此的 skill 目录、还会并发 `git fetch` / `git pull` 同一个 proxy repo。
 
-**对策**：
-1. 动手前 `ps aux | grep -E 'git (pull|push|fetch|merge)|crawler.py'` 看有没有并发作业
-2. **patch 之后、commit 之前**必须 `git diff` 复核，确认对方的改动还在
-3. commit 前再 grep 一次关键函数名，两个 KB 的修复都要在
-4. ⚠️ 看到 `_warning: ... modified by sibling subagent` **不要当错误提示忽略** —— 先 `git diff` 看清对方加了什么，**在对方改动之上增量 patch**，**绝不用全文重写**
-
+**对策**：① 动手前 `ps aux | grep -E 'git (pull|push|fetch|merge)|crawler.py'` 看有没有并发作业 ② **patch 之后、commit 之前**必须 `git diff` 复核，确认对方的改动还在 ③ commit 前再 grep 一次关键函数名，两个 KB 的修复都要在 ④ 看到 `_warning: ... modified by sibling subagent` **不要当错误提示忽略** —— 先 `git diff` 看清对方加了什么，**在对方改动之上增量 patch**，**绝不用全文重写**。
 > 📌 完整版见 `references/shared-proxy-service-pitfalls.md` §陷阱 13 / §陷阱 31。
 
 ### ⚠️ 工作树里可能有长期未提交的重要改动
 
-2026-10-25 发现：`crawler.py` 的 VitePress v2 alpha 迁移（sitemap 发现 +
-`slugify()` unquote + MD5 截断 + `html.unescape()`）**一直在工作树里没进版本库**。
-任何人 `git pull` 到旧版都会退回 `config.js` 发现逻辑——那条路在 v2 alpha 上
-**已经失效**（sidebar 整个被拆到外部 JS chunk，site_data 里 `themeConfig.sidebar` 是空数组）。
+2026-10-25 发现：`crawler.py` 的 VitePress v2 alpha 迁移（sitemap 发现 + `slugify()` unquote + MD5 截断 + `html.unescape()`）**一直在工作树里没进版本库** —— 任何人 `git pull` 到旧版都会退回 `config.js` 发现逻辑，而那条路在 v2 alpha 上**已经失效**（sidebar 整个被拆到外部 JS chunk，site_data 里 `themeConfig.sidebar` 是空数组）。
 
-**cron 收尾时应该顺手检查**：
-
-```bash
-cd <skill repo> && git status -sb
-```
-
-看到 `M scripts/crawler.py` 或一批 `?? references/` / `?? scripts/*.py`，
-说明有重要改动没进版本库 → **提交并推送**，否则下次 pull 会静默回退。
-
-> ⚠️ **每轮都要独立跑这条检查** —— 上一轮报告说「已提交」不能替代本轮实测。
-> 2026-10-29 实测：10-28 报告写「已提交 `c7bbf5e`」，本轮 `git status` 仍有
-> 3 个文件 `M`（217 行）没进库。报告里的 commit hash 只证明「那个 commit 在库里」，
-> 不证明「工作树此刻干净」。
+**cron 收尾时应该顺手检查**（`cd <skill repo> && git status -sb`）：看到 `M scripts/crawler.py` 或一批 `?? references/` / `?? scripts/*.py`，说明有重要改动没进版本库 → **提交并推送**，否则下次 pull 会静默回退。
+> 📌 完整清单见 `references/kb-cron-verification-workflow.md`。
 
 ### ⚠️ proxy 的 service 模板写死 `User=inexbot` → 装到别的机器上 systemd 起不来（2026-10-30 已修）
 
@@ -1446,15 +1454,14 @@ diff /tmp/rendered.service <(sudo -n cat /etc/systemd/system/hermes-skill-proxy.
 
 ### ⚠️ 单元重启后要确认环境变量真的进了进程（2026-10-30 现场）
 
-`systemctl restart` 之后，**光看 `systemctl show -p Environment` 不够** ——
-那读的是 unit 文件，不等于进程实际继承的环境。要直接读 `/proc`：
+`systemctl show -p Environment` 读的是 **unit 文件**，**不等于进程实际继承的环境** ⇒ 要直接读 `/proc`：
 
 ```bash
 sudo -n tr '\0' '\n' < /proc/$(pgrep -f hermes-skill-proxy.py | head -1)/environ | grep -E "^(PROXY_PORT|HERMES_URL|HERMES_API_KEY|SKILL_NAME)="
 ```
 
-2026-10-30 实测：重启前该进程**一个变量都没有**（运行中的 PID 1761173 是旧环境，
-`Environment=` 块被忽略的遗留），重启后 4 个变量全部到位。
+2026-10-30 实测：重启前该进程**一个变量都没有**（运行中的 PID 是旧环境，`Environment=` 块被忽略的遗留），重启后 4 个变量全部到位。
+> 📌 完整版见 `references/shared-proxy-service-pitfalls.md`。
 
 ### ⚠️ git commit message 含中文会被 tirith 拦下（`confusable_text`，2026-10-30 现场）
 
@@ -1474,30 +1481,10 @@ sudo -n tr '\0' '\n' < /proc/$(pgrep -f hermes-skill-proxy.py | head -1)/environ
 
 ### ⚠️ restart 后第一次健康检查仍可能失败 → 必须带重试（2026-10-30 现场）
 
-`sudo -n systemctl restart hermes-skill-proxy.service` 之后**立刻**跑
-`scripts/check_proxy_health.py`，**第一次仍可能拿到**：
+`sudo -n systemctl restart hermes-skill-proxy.service` 之后**立刻**跑健康检查脚本，**第一次仍可能拿到** `Connection refused` —— systemd 从发出 stop 到 socket 真正 listen 之间的窗口宽度与**系统负载**正相关（轻载几百毫秒，重载可达 5–8s+），是个**变量**不是常量 ⇒ `sleep N` 不可靠，**必须重试**。
 
-```
-[FAIL] cannot reach http://localhost:8643/health: <urlopen error [Errno 111] Connection refused>
-```
-
-2026-10-30 实测：restart → 立刻检查 → exit 1 + Connection refused；
-改用 retry 循环（`sleep 5` × 最多 12 次）**第一次即 200**。
-
-**判据**：**不要**只跑一次健康检查就判定「restart 失败」或「proxy 挂了」。
-systemd 从发出 stop 到 socket 真正 listen 之间的窗口宽度与**系统负载**正相关
-（轻载几百毫秒，重载可达 5–8s+），是个**变量**不是常量 —— `sleep N` 不可靠，**必须重试**。
-
-```python
-import time, urllib.request
-for i in range(12):
-    time.sleep(5)
-    try:
-        with urllib.request.urlopen("http://localhost:8643/health", timeout=15) as r:
-            print("HTTP", r.status, r.read().decode()[:200]); break
-    except Exception as e:
-        print("attempt %d: %s" % (i+1, e))
-```
+**判据**：**不要**只跑一次健康检查就判定「restart 失败」或「proxy 挂了」⇒ 用 `sleep 5` × 最多 12 次的重试循环（实测第一次即 200）。
+> 📌 完整可复制代码见 `references/shared-proxy-service-pitfalls.md`。
 
 ### ⚠️ `RemoteDisconnected` ≠ 检索崩了（2026-10-30 现场）
 
@@ -1689,43 +1676,20 @@ print("repaired")
 
 ### ⚠️ 姊妹 KB 与本 skill 会并发 commit 同一个 proxy repo（2026-10-30）
 
-本轮 `git commit` 报 `nothing to commit, working tree clean` —— **不是提交失败**，
-而是姊妹 KB 的 cron 在同一时刻把同样的改动提交了（内容一致，属**良性竞态**）。
+本轮 `git commit` 报 `nothing to commit, working tree clean` —— **不是提交失败**，而是姊妹 KB 的 cron 在同一时刻把**同样的改动**提交了（内容一致，属**良性竞态**）。
 
-**判读**：commit 报 `nothing to commit` → 先 `git log --oneline -3` 确认是不是别人刚提交了
-→ 确认内容无误后 `git push` 即可，**不必重试 commit**（重试也是同样结果）。
+**判读**：commit 报 `nothing to commit` → 先 `git log --oneline -3` 确认是不是别人刚提交了 → 确认内容无误后 `git push` 即可，**不必重试 commit**（重试也是同样结果）。
 
-> ⚠️ 与本 skill 已有的「两个 KB 的 cron 会并发改同一个 proxy 文件」是同一类竞态，
-> 但那次是**文件内容**层面的覆盖风险，这次是**提交层面**的良性竞争。
+> ⚠️ 与本 skill 已有的「两个 KB 的 cron 会并发改同一个 proxy 文件」是同一类竞态，但那次是**文件内容**层面的覆盖风险，这次是**提交层面**的良性竞争。
+> 📌 完整版见 `references/shared-proxy-service-pitfalls.md` §陷阱 13 / §陷阱 31。
 
 ### ⚠️ 姊妹 KB 的 agent 会直接改**你 skill 自己的 SKILL.md**（2026-11-01 现场）
 
-**这是「两个 KB 的 cron 并发改同一个 proxy 文件」的升级版** —— 被并发改的
-不只是 proxy repo，**本 skill 的 `SKILL.md` 本身**也会被姊妹 KB 的 agent 写。
+**这是「两个 KB 的 cron 并发改同一个 proxy 文件」的升级版** —— 被并发改的不只是 proxy repo，**本 skill 的 `SKILL.md` 本身**也会被姊妹 KB 的 agent 写（工具会返回 `_warning: ... modified by sibling subagent`）。
 
-**现象**：给 `SKILL.md` 打 version 补丁时，工具返回：
+**✅ 对策（4 步）**：① 看到该 warning 就**停一下** —— 别当错误提示忽略 ② `git diff --stat` + `git diff <file> | grep '^+'` **看清对方加了什么** ③ 不冲突 → **在对方改动之上增量 patch**；冲突 → **不要覆盖**，报告里点名，交给姊妹 KB 的 cron 收尾 ④ `git diff` 复核对方改动**仍在** → 再 `git add` + `commit`。
 
-```
-_warning: .../inexbot-knowledge-base/SKILL.md was modified by sibling subagent
-          'b3c9f7dc-...' but this agent never read it.
-```
-
-`git diff` 显示对方改动**已在工作树里**（本轮是新增「长手册别把文件名当版本归属」
-一节 + 改了 JSON 协议工艺章行数），而这些**我此前从未读过**。
-
-**✅ 对策（4 步）**：
-
-1. **看到 `_warning: ... modified by sibling subagent` 就停一下** —— 别当错误提示忽略
-2. `git diff --stat` + `git diff <file> | grep '^+'` **看清对方加了什么**
-3. 不冲突 → **在对方改动之上增量 patch**（本轮把 version 2.11.0→2.12.0
-   和 references 表格行叠在对方新内容旁，零冲突）；
-   冲突 → **不要覆盖**，报告里点名，交给姊妹 KB 的 cron 收尾
-4. `git diff` 复核对方改动**仍在** → 再 `git add` + `commit`
-
-> 💡 **通则**：两个 KB 的 cron 都定在 11:00，**它们会写进彼此的 skill 目录**。
-> 看到这个 warning 时，把它当成「**先读对方改动，再决定怎么写**」的信号。
-> 尤其**不要**用 `edit`（全文重写）——那会把对方刚写的内容整段抹掉。
->
+> 💡 **通则：两个 KB 的 cron 都定在 11:00，会写进彼此的 skill 目录** ⇒ 看到这个 warning 时，把它当成「**先读对方改动，再决定怎么写**」的信号。尤其**不要**用 `edit`（全文重写）——那会把对方刚写的内容整段抹掉。
 > 📌 完整版见 `references/shared-proxy-service-pitfalls.md` §陷阱 13。
 
 ### ⚠️ 无人值守 cron 下删文件会被审批卡住（2026-10-29 现场，2026-11-21 补修法）
@@ -1772,14 +1736,14 @@ _warning: .../inexbot-knowledge-base/SKILL.md was modified by sibling subagent
 
 ### ⚠️ 在 heredoc 里写 `&` 会被 terminal 拦下（2026-10-29 现场）
 
-`for k in dk & mk:` 会被安全扫描判成「前台命令用了后台符号」直接拒绝执行：
+`for k in dk & mk:` 会被安全扫描判成「前台命令用了后台符号」直接拒绝执行（**heredoc 里也一样会被拦**）：
 
 ```
 Foreground command uses '&' backgrounding. Use terminal(background=true) ...
 ```
 
 ✅ 改用集合方法：`dk.intersection(mk)` / `dk.difference(mk)` / `dk.union(mk)`。
-**heredoc 里也一样会被拦。**
+> 📌 完整版见 `references/shared-proxy-service-pitfalls.md`。
 
 ### ⚠️ 比对 proxy 内存索引与磁盘 index.json 必须用 token 级比对（2026-10-29 更正）
 
@@ -1793,20 +1757,16 @@ proxy 的 `_doc_scores[name][path]` 存的是**分词后的 token 集合**
 
 ### ⚠️ 手写 slug 契约检查会崩在 `OSError [Errno 36]`（2026-10-29 现场）
 
-自己拼候选 md 文件名时若用 `quote(path, safe="")`，超长中文路径会超过
-Linux 255 字节上限 → `Path.exists()` 抛 `OSError: [Errno 36] File name too long`
-→ **检查脚本当场崩掉**（proxy 自己用 try/except 兜住了，线上不会挂）。
+自己拼候选 md 文件名时若用 `quote(path, safe="")`，超长中文路径会超过 Linux 255 字节上限 → `Path.exists()` 抛 `OSError: [Errno 36] File name too long` → **检查脚本当场崩掉**（proxy 自己用 try/except 兜住了，线上不会挂）。
 
-✅ **复用 proxy 的 `_md_slug_candidates()`**，别自己复刻，并且 `except OSError: continue`。
-2026-10-29 实测复用后 558/558 全部解析成功。
+✅ **复用 proxy 的 `_md_slug_candidates()`**，别自己复刻，并且 `except OSError: continue`。2026-10-29 实测复用后 558/558 全部解析成功。
+> 📌 完整版见 `references/shared-proxy-service-pitfalls.md` §陷阱 11。
 
 ### ⚠️ 漏拼 `.md` 后缀 → 「slug 契约 0/558 + 孤儿=全量」的**假阳性**（已复发 4 次）
 
-**症状**：自写审计脚本报 slug 契约 `0/558`、孤儿 md 数**恰好 = 558** ——
-看起来跟「proxy 与 crawler 的 slug 契约断裂」一模一样，**但线上完全正常**。
+**症状**：自写审计脚本报 slug 契约 `0/558`、孤儿 md 数**恰好 = 558** —— 看起来跟「proxy 与 crawler 的 slug 契约断裂」一模一样，**但线上完全正常**。
 
-**根因**：`_md_slug_candidates()` 返回的是**不带 `.md` 后缀的裸 slug**，
-proxy 内部是 `md_dir / f"{slug}.md"` —— **后缀由调用方拼**。
+**根因**：`_md_slug_candidates()` 返回的是**不带 `.md` 后缀的裸 slug**，proxy 内部是 `md_dir / f"{slug}.md"` —— **后缀由调用方拼**。
 
 **三连假阳性指纹**（三者同时成立 ⇒ 几乎必然是脚本自己写错）：
 
@@ -1816,14 +1776,8 @@ proxy 内部是 `md_dir / f"{slug}.md"` —— **后缀由调用方拼**。
 | 孤儿 md 数 **恰好 = 条目数** | 所有 md 都被判成不可达 |
 | **检索链路实测正常**（无 800 静默降级、无 HTTP 500） | proxy 侧其实健康 |
 
-⚠️ **已在 2026-10-29 / 10-31 / 11-01 / 11-05 复发 4 次**，每次都是新写审计脚本时踩。
-**写完检查脚本先跑这一条自检**：
-```python
-cands = mod._md_slug_candidates(some_key)
-print(repr(cands[:2]))                          # 看清楚带不带 ".md"
-print((md_root / (cands[0] + ".md")).exists())   # 按 proxy 的真实用法拼
-```
-完整版见 `references/shared-proxy-service-pitfalls.md` §陷阱 11。
+⚠️ **已在 2026-10-29 / 10-31 / 11-01 / 11-05 复发 4 次**，每次都是新写审计脚本时踩。**写完检查脚本先跑这一条自检**：`print(repr(mod._md_slug_candidates(k)[:2]))` 看清楚带不带 `.md`；再按 proxy 的真实用法拼 `(md_root / (cands[0] + ".md")).exists()`。
+> 📌 完整版见 `references/shared-proxy-service-pitfalls.md` §陷阱 11。
 
 ### ⚠️ 引用链接双重编码 → 所有 cite 链接 404（2026-10-25 已修）
 
@@ -2024,20 +1978,12 @@ def schedule_reload():
     t.start()
 ```
 
-`threading.Timer` 回调抛异常 → 线程死掉 → **不再排下一次** → proxy 永远停在旧索引，
-且**没有任何报错**（异常只打到该线程的 stderr）。
+`threading.Timer` 回调抛异常 → 线程死掉 → **不再排下一次** → proxy 永远停在旧索引，且**没有任何报错**（异常只打到该线程的 stderr）。最小复现已验证：把 `load_all_indexes` 换成抛异常的桩，第一次重载后线程数从 2 掉回 1。
 
-最小复现已验证：把 `load_all_indexes` 换成抛异常的桩，第一次重载后线程数从 2 掉回 1。
+**修复（已应用）**：`try/except/finally`，`finally` 里无条件排下一次，错误写 `file=sys.stderr, flush=True`（stdout 块缓冲，journal 看不到）。⚠️ 记得 `import sys` —— 原文件只 import 了 `os`/`json`/`re`/`time`，**没有 sys**。
 
-**修复**（已应用）：`try/except/finally`，`finally` 里无条件排下一次，
-错误写 `file=sys.stderr, flush=True`（stdout 块缓冲，journal 看不到）。
-⚠️ 记得 `import sys` —— 原文件只 import 了 `os`/`json`/`re`/`time`，**没有 sys**。
-
-**配套修**：`crawler.py` 的 `save_json()` 原来直接 `open(path,"w")`（先截断再写 1.7MB），
-proxy 若正好在窗口内读到会 `json.load()` 抛错 → 正好触发上面那条断链。
-已改为写 `.tmp` + `os.replace()` **原子替换**，读者永远读到完整 JSON。
-
-细节见 `references/proxy-runtime-freshness.md`。
+**配套修**：`crawler.py` 的 `save_json()` 原来直接 `open(path,"w")`（先截断再写 1.7MB），proxy 若正好在窗口内读到会 `json.load()` 抛错 → 正好触发上面那条断链。已改为写 `.tmp` + `os.replace()` **原子替换**，读者永远读到完整 JSON。
+> 📌 完整细节见 `references/proxy-runtime-freshness.md`。
 
 ### ⚠️ 判「重载链是否活着」别用「线程 age 落在 5h 附近」—— 约 70% 概率假阳性（2026-11-07 已修）
 
@@ -2108,38 +2054,19 @@ ps -o pid,lstart,etime -p $(pgrep -f hermes-skill-proxy.py | head -1)
 
 ### ⚠️ 遗留压测进程占用端口（2026-10-28 现场）
 
-压测 proxy 时用 `/usr/bin/python3 /tmp/proxy_reload_test.py &` 直接起的副本
-**会活到下次 cron**。2026-10-28 发现 10-27 压测实例仍占着 **8646 端口**。
+压测 proxy 时用 `/usr/bin/python3 /tmp/proxy_reload_test.py &` 直接起的副本**会活到下次 cron**（2026-10-28 发现 10-27 压测实例仍占着 **8646 端口**）。
 
-```bash
-ss -ltnp | grep -E "864[0-9]"   # 应只有 8643(proxy) + 8642(gateway)
-ps aux | grep -E "proxy_reload|proxy-unbuf" | grep -v grep
-kill <PID>                      # 记下 PID 再 kill；不要 pkill -f（会匹配到自己）
-```
-
-> ⚠️ 清理前先看 cmdline 确认不是姊妹 KB 的 cron 在用。
-> 压测实例 cmdline 会含 `/tmp/proxy_reload_test.py` 之类，明显不是正式服务。
+**处置**：先 `ss -ltnp | grep -E "864[0-9]"` 查占用者（应只有 8643(proxy) + 8642(gateway)），再核对 cmdline 确认不是姊妹 KB 在用（压测实例 cmdline 会含 `/tmp/proxy_reload_test.py` 之类，明显不是正式服务），**记下 PID 再 `kill <PID>`** —— **不要 `pkill -f`（会匹配到自己）**。
+> 📌 完整细节见 `references/proxy-runtime-freshness.md`。
 
 ### ⚠️ 测 proxy 检索链路不要打 `/v1/chat/completions`（会同步调 LLM 超时）
 
-`POST /v1/chat/completions` 会**同步转发给 LLM**，压测时 120s 都超时（本次实测）。
-要单独测检索链路，在进程内直接调 `search_single_kb()`：
+`POST /v1/chat/completions` 会**同步转发给 LLM**，压测时 120s 都超时（本次实测）。要单独测检索链路，在进程内直接调 `search_single_kb()`。
 
-```python
-import importlib.util, sys
-spec = importlib.util.spec_from_file_location("hsp", "/home/ecs-user/hermes-skill-proxy/hermes-skill-proxy.py")
-mod = importlib.util.module_from_spec(spec)
-sys.modules["hsp"] = mod          # ← 必须放进 sys.modules
-spec.loader.exec_module(mod)
-mod.load_all_indexes()            # ← 必须调用！否则 _doc_scores 为空，返回 []
-for r in mod.search_single_kb("inexbot", "冲压工艺 手册 参数设置", 5):
-    print(r["title"], len(r["content_snippet"]), r["url"].count("%25"))
-```
+**两个必踩的坑**：① **必须用 `/usr/bin/python3`** —— 沙盒 `python3` 没装 flask，`import` 直接失败 ② **必须先 `mod.load_all_indexes()`** —— 不调用则 `_doc_scores` 为空，`search_single_kb()` 静默返回**空列表**（不报错，看着像「检索不到」）。
 
-两个必踩的坑：
-1. **必须用 `/usr/bin/python3`** —— 沙盒 `python3` 没装 flask，`import` 直接失败
-2. **必须 `mod.load_all_indexes()`** —— 不调用则 `_doc_scores` 为空，
-   `search_single_kb()` 静默返回**空列表**（不报错，看着像「检索不到」）
+**判据**：proxy 结果的 `snippet_len` 远大于 800 = 正文命中（800 才是回落到了 index 摘要）；全为 800 = 没修好。
+> 📌 完整可复制代码见 `references/proxy-runtime-freshness.md`。
 
 ### ⚠️ sitemap 里的 URL 是 XML 转义过的，`&amp;` 会导致整页 404（2026-10-24 已修）
 
@@ -2217,29 +2144,14 @@ all_locs = [unescape(u) for u in re.findall(r'<loc>([^<]+)</loc>', xml)]
 
 ### ⚠️ systemd `Environment=` 块写错 → 4 个环境变量被静默忽略（2026-10-29 修复）
 
-**两个 KB 共用同一个 proxy unit，所以这条对两边都成立。**
+**两个 KB 共用同一个 proxy unit，所以这条对两边都成立。** unit 里若写成 `Environment=` 后跟缩进续行，**systemd 不认**（那是 shell `.env` 的写法）→ 它把 `PROXY_PORT=8643` 当成未知名的 directive key → **4 个变量全部被丢弃**。
 
-unit 里若写成 `Environment=` 后跟缩进续行，**systemd 不认**（那是 shell `.env` 的写法）
-→ 它把 `PROXY_PORT=8643` 当成未知名的 directive key → **4 个变量全部被丢弃**。
+**症状**：journal 反复出现 `Unknown key name 'PROXY_PORT' in section 'Service', ignoring.`；`systemctl show hermes-skill-proxy -p Environment` 输出空。
 
-症状：journal 反复出现 `Unknown key name 'PROXY_PORT' in section 'Service', ignoring.`；
-`systemctl show hermes-skill-proxy -p Environment` 输出空。
+**正确写法**：**每行一个 `Environment="K=V"`**。验证用 `systemd-analyze verify xxx.service`（**文件名必须以 `.service` 结尾**，否则报 `Invalid argument`，看起来像修复无效）。
 
-正确写法：**每行一个 `Environment="K=V"`**。
-验证：`systemd-analyze verify xxx.service`（**文件名必须以 `.service` 结尾**，
-否则报 `Invalid argument`，看起来像修复无效）。
-`/etc` 里的 `HERMES_API_KEY` 修 unit 时要**显式写代码默认值 `hermes-website-search`**。
-> ⚠️ **2026-10-31 更正**：以前这里写「`/etc` 里是被截断的占位符 `hermes...arch`（len=13）」——
-> **那是本工具链的输出脱敏，不是文件里的真实内容**。实测（`char codes` + `sha256` 比对）：
-> 部署版 unit 的值**就是**完整的 `hermes-website-search`（len=21，sha 前 12 位 `23760f4462da`），
-> 与代码默认值、gateway `config.yaml` 的 `api_server.api_key` **三处一致**；
-> 渲染后的 repo 模板与 `/etc` 部署版**逐字节相同**。
-> **教训**：看到 `hermes...arch` / `hermes...rch` 这类带省略号的 key，
-> **不要**当成截断占位符去「修复」——先跑 sha 摘要比对（见
-> `references/shared-proxy-service-pitfalls.md` §陷阱 9）。
-
-完整分析见姊妹 skill `inexbot-open-knowledge-base/references/index-hygiene-and-systemd-env-bugs.md`
-与本 skill `references/kb-cron-verification-workflow.md` §6。
+> ⚠️ **2026-10-31 更正**：以前这里写「`/etc` 里是被截断的占位符 `hermes...arch`」—— **那是本工具链的输出脱敏，不是文件里的真实内容**。实测（`char codes` + `sha256` 比对）：部署版 unit 的值**就是**完整的 `hermes-website-search`（len=21），与代码默认值、gateway `config.yaml` 三处一致 ⇒ **看到 `hermes...arch` 这类带省略号的 key 不要当成截断占位符去「修复」**（§陷阱 9）。
+> 📌 完整分析见 `references/kb-cron-verification-workflow.md` §6。
 
 ### proxy 没有独立的 /search endpoint
 
