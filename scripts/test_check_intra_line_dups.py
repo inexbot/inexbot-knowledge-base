@@ -64,10 +64,25 @@ version: 1.0.0
 
 | 索引行 | 内容 |
 |---|---|
-| 重复分隔符 | ／ ／ ／ ／ ／ ／ ／ ／ ／ ／ ／ ／ ／ ／ ／ ／ ／ ／ ／ ／ ／ ／ ／ ／ ／ ／ ／ ／ ／ |
+| 重复分隔符 | ／ ／ ／ ／ ／ ／ ／ ／ ／ ／ ／ ／ ／ ／ ／ ／ ／ ／ ／ ／ ／ ／ ／ ／ ／ ／ ／ ／ ／ ／ |
 | 周期字符串 | ababababababababababababababababababababababababababababababababababab |
 
 这一行是唯一的一段说明文字，用来确认假阳性样本不会被误报。
+"""
+
+# A markdown link whose LABEL is the target path repeats that path twice on
+# one line -- legitimately (label == href).  Found 2026-12-31 on
+# references/large-family-kb-navigation.md: the guard reported it as
+# intra-line duplication, i.e. a permanently red guard (pitfall 47).
+# The guard must mask link targets before looking for repeats.
+LINK_LABEL_EQUALS_HREF = """---
+name: demo
+version: 1.0.0
+---
+
+- [`robot-control-systems-rd/references/alarm-triage-playbook.md`](../../../robotics/robot-control-systems-rd/references/alarm-triage-playbook.md)（伺服报错 339 条分库索引 + 星辰二号 Er 码表 + 报警分诊表）
+
+这一行是唯一的一段说明文字，用来确认链接标签与目标相同不会被误报。
 """
 
 
@@ -103,6 +118,12 @@ def main():
         failures.append("case3 (false-positive) expected exit 0, got %d:\n%s" % (rc, out))
     else:
         print("case3 OK  : periodic / punctuation sample -> exit 0")
+
+    rc, out = run_guard(LINK_LABEL_EQUALS_HREF)
+    if rc != 0:
+        failures.append("case4 (link label == href) expected exit 0, got %d:\n%s" % (rc, out))
+    else:
+        print("case4 OK  : link label == href sample -> exit 0")
 
     if failures:
         print("\nREGRESSION_FAILED")

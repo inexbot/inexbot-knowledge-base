@@ -51,6 +51,25 @@ from pathlib import Path
 MIN_REPEAT = 60     # shortest repeated segment considered damage
 MIN_CONTENT = 30    # real word/CJK characters the repeated segment must carry
 
+# A markdown link whose LABEL is the target path (the usual form for relative
+# links) repeats that path twice on one line:
+#
+#   - [`robot-control-systems-rd/references/alarm-triage-playbook.md`](../../../robotics/robot-control-systems-rd/references/alarm-triage-playbook.md)
+#
+# The label and the href legitimately carry the same path => the guard used to
+# report it as intra-line duplication (false positive, found 2026-12-31 on
+# references/large-family-kb-navigation.md).  A permanently red guard is worse
+# than no guard (pitfall 47): it drowns real findings.
+#
+# Fix: mask the link TARGET before looking for repeats -- the label alone
+# cannot form a duplicate.  Damage inside prose/code spans is unaffected.
+_LINK_TARGET_RE = re.compile(r"\]\([^)]*\)")
+
+
+def mask_link_targets(line):
+    """Blank out markdown link targets so label==href is not seen as a repeat."""
+    return _LINK_TARGET_RE.sub("]()", line)
+
 
 def normalise(s):
     """Strip markdown emphasis / code markers so '**a**' == 'a'."""
@@ -136,7 +155,7 @@ def scan(path, min_repeat=MIN_REPEAT):
             continue
         if inside_fence or not s:
             continue
-        found = find_intra_line_dups(line, min_repeat)
+        found = find_intra_line_dups(mask_link_targets(line), min_repeat)
         if found:
             hits.append((idx, found))
     return hits
